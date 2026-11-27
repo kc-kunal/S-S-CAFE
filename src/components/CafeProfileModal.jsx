@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Store,
   User,
@@ -72,6 +72,22 @@ export default function CafeProfileModal({
   const [editFooterNote, setEditFooterNote] = useState(currentCafe?.billFooterNote || 'Thank you! Please visit again.');
   const [isApplyingPreset, setIsApplyingPreset] = useState(false);
 
+  useEffect(() => {
+    if (isOpen && currentCafe) {
+      setEditName(currentCafe.cafeName || '');
+      setEditPhone(currentCafe.phone || '');
+      setEditCity(currentCafe.city || '');
+      setEditAddress(currentCafe.address || '');
+      setEditBusinessType(
+        currentCafe.businessType || (currentCafe.ownerEmail === 'kc@gmail.com' ? 'restaurant' : 'cafe')
+      );
+      setEditUpiId(currentCafe.upiId || '');
+      setEditFssai(currentCafe.fssai || '');
+      setEditGstin(currentCafe.gstin || '');
+      setEditFooterNote(currentCafe.billFooterNote || 'Thank you! Please visit again.');
+    }
+  }, [isOpen, currentCafe]);
+
   // New outlet fields
   const [newOutletName, setNewOutletName] = useState('');
   const [newOutletCity, setNewOutletCity] = useState('');
@@ -99,7 +115,7 @@ export default function CafeProfileModal({
     setFeedback('');
 
     try {
-      const updated = await updateCafeDetails(cafeId, {
+      const updates = {
         cafeName: editName.trim(),
         phone: editPhone.trim(),
         city: editCity.trim(),
@@ -109,9 +125,10 @@ export default function CafeProfileModal({
         fssai: editFssai.trim(),
         gstin: editGstin.trim(),
         billFooterNote: editFooterNote.trim()
-      });
+      };
+      const updated = await updateCafeDetails(cafeId, updates);
 
-      if (onUpdateCafe) onUpdateCafe(updated);
+      if (onUpdateCafe) onUpdateCafe(updated || { ...currentCafe, ...updates });
       setFeedback('✅ Cafe details kamiyabi se update ho gayi!');
       setIsEditing(false);
     } catch (err) {
@@ -311,19 +328,13 @@ export default function CafeProfileModal({
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="block text-[11px] font-semibold text-slate-700">Phone</label>
-                    <span className="text-[9px] text-slate-400 font-bold flex items-center gap-0.5">
-                      <Lock className="w-2.5 h-2.5" /> Locked
-                    </span>
-                  </div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">Phone</label>
                   <input
                     type="tel"
                     value={editPhone}
-                    readOnly
-                    disabled
-                    aria-readonly="true"
-                    className="w-full px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-xl text-xs text-slate-600 font-mono font-bold cursor-not-allowed select-none opacity-85"
+                    onChange={(e) => setEditPhone(e.target.value)}
+                    placeholder="e.g. 9826012345"
+                    className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-xl text-xs text-slate-900 font-mono font-semibold focus:outline-none focus:border-indigo-600"
                   />
                 </div>
                 <div>
