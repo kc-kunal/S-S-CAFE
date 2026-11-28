@@ -870,108 +870,108 @@ export default function InventoryTracker({
   }, [procurementLogs, purchaseSearch, purchaseCategoryFilter]);
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-2.5">
 
-      {/* 4-KPI Summary Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+      {/* Compact 4-KPI Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
         <button
           type="button"
           onClick={() => { setActiveSubTab('stock'); setStatusFilter('ALL'); }}
-          className={`bg-white rounded-2xl p-3 sm:p-3.5 border transition-all text-left cursor-pointer group shadow-xs ${
-            statusFilter === 'ALL' ? 'border-amber-500 ring-2 ring-amber-500/10' : 'border-stone-200 hover:border-stone-300'
+          className={`bg-white rounded-xl px-2.5 py-1.5 border transition-all text-left cursor-pointer group flex items-center justify-between gap-2 shadow-2xs ${
+            statusFilter === 'ALL' ? 'border-amber-500 ring-1 ring-amber-500/20' : 'border-stone-200 hover:border-stone-300'
           }`}
         >
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-stone-500">
+          <div className="min-w-0">
+            <span className="block text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-stone-500 truncate">
               Total Materials
             </span>
-            <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center group-hover:bg-amber-100 transition-colors">
-              <Package className="w-4 h-4" />
+            <div className="flex items-baseline gap-1 mt-0.5">
+              <h3 className="text-sm sm:text-base font-black text-stone-900 leading-none">{totalItems}</h3>
+              <span className="text-[10px] font-semibold text-stone-400">items</span>
             </div>
           </div>
-          <div className="mt-1 flex items-baseline gap-1.5">
-            <h3 className="text-xl sm:text-2xl font-black text-stone-900">{totalItems}</h3>
-            <span className="text-[11px] font-semibold text-stone-400">items</span>
+          <div className="w-6 h-6 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0 group-hover:bg-amber-100 transition-colors">
+            <Package className="w-3.5 h-3.5" />
           </div>
         </button>
 
-        <div className="bg-white rounded-2xl p-3 sm:p-3.5 border border-stone-200 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-stone-500">
-              Stock Valuation (Godam)
+        <div
+          className="bg-white rounded-xl px-2.5 py-1.5 border border-stone-200 shadow-2xs flex items-center justify-between gap-2"
+          title={`Stock × Rate • Total Purchases: ₹${Math.round(totalPurchaseSpend).toLocaleString()}`}
+        >
+          <div className="min-w-0">
+            <span className="block text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-stone-500 truncate">
+              Stock Valuation
             </span>
-            <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center">
-              <Layers className="w-4 h-4" />
+            <div className="flex items-baseline gap-1.5 mt-0.5 flex-wrap">
+              <h3 className="text-sm sm:text-base font-black text-amber-900 leading-none">₹{Math.round(totalValuation).toLocaleString()}</h3>
+              <span className="text-[9px] font-semibold text-stone-400 truncate">Buy ₹{Math.round(totalPurchaseSpend).toLocaleString()}</span>
             </div>
           </div>
-          <div className="mt-1 flex items-baseline gap-1">
-            <h3 className="text-xl sm:text-2xl font-black text-amber-900">₹{Math.round(totalValuation).toLocaleString()}</h3>
-            <span className="text-[10px] font-bold text-stone-400">asset</span>
+          <div className="w-6 h-6 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
+            <Layers className="w-3.5 h-3.5" />
           </div>
-          <p className="text-[9px] text-stone-400 font-medium mt-0.5 leading-tight">
-            Stock × Rate • Total Purchases: ₹{Math.round(totalPurchaseSpend).toLocaleString()}
-          </p>
         </div>
 
         <button
           type="button"
           onClick={() => { setActiveSubTab('stock'); setStatusFilter(statusFilter === 'LOW' ? 'ALL' : 'LOW'); }}
-          className={`bg-white rounded-2xl p-3 sm:p-3.5 border transition-all text-left cursor-pointer group shadow-xs ${
-            statusFilter === 'LOW' ? 'border-amber-500 ring-2 ring-amber-500/10 bg-amber-50/20' : 'border-stone-200 hover:border-stone-300'
+          className={`bg-white rounded-xl px-2.5 py-1.5 border transition-all text-left cursor-pointer group flex items-center justify-between gap-2 shadow-2xs ${
+            statusFilter === 'LOW' ? 'border-amber-500 ring-1 ring-amber-500/20 bg-amber-50/20' : 'border-stone-200 hover:border-stone-300'
           }`}
         >
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-stone-500">
+          <div className="min-w-0">
+            <span className="block text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-stone-500 truncate">
               Low Alerts
             </span>
-            <div className={`w-8 h-8 rounded-xl flex items-center justify-center transition-colors ${
-              lowStockCount > 0 ? 'bg-amber-100 text-amber-800 animate-pulse' : 'bg-stone-100 text-stone-400'
-            }`}>
-              <AlertTriangle className="w-4 h-4" />
+            <div className="flex items-center gap-1.5 mt-0.5">
+              <h3 className={`text-sm sm:text-base font-black leading-none ${lowStockCount > 0 ? 'text-amber-700' : 'text-stone-900'}`}>
+                {lowStockCount}
+              </h3>
+              {lowStockCount > 0 && (
+                <span className="text-[9px] font-extrabold text-amber-700 bg-amber-100 px-1 py-0.2 rounded">
+                  Reorder
+                </span>
+              )}
             </div>
           </div>
-          <div className="mt-1 flex items-baseline gap-1.5">
-            <h3 className={`text-xl sm:text-2xl font-black ${lowStockCount > 0 ? 'text-amber-700' : 'text-stone-900'}`}>
-              {lowStockCount}
-            </h3>
-            {lowStockCount > 0 && (
-              <span className="text-[10px] font-extrabold text-amber-700 bg-amber-100 px-1.5 py-0.2 rounded-md">
-                Reorder
-              </span>
-            )}
+          <div className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+            lowStockCount > 0 ? 'bg-amber-100 text-amber-800 animate-pulse' : 'bg-stone-100 text-stone-400'
+          }`}>
+            <AlertTriangle className="w-3.5 h-3.5" />
           </div>
         </button>
 
         <button
           type="button"
           onClick={() => { setActiveSubTab('stock'); setStatusFilter(statusFilter === 'OUT' || statusFilter === 'DEFICIT' ? 'ALL' : deficitStockCount > 0 ? 'DEFICIT' : 'OUT'); }}
-          className={`bg-white rounded-2xl p-3 sm:p-3.5 border transition-all text-left cursor-pointer group shadow-xs ${
-            statusFilter === 'OUT' || statusFilter === 'DEFICIT' ? 'border-purple-500 ring-2 ring-purple-500/10 bg-purple-50/20' : 'border-stone-200 hover:border-stone-300'
+          className={`bg-white rounded-xl px-2.5 py-1.5 border transition-all text-left cursor-pointer group flex items-center justify-between gap-2 shadow-2xs ${
+            statusFilter === 'OUT' || statusFilter === 'DEFICIT' ? 'border-purple-500 ring-1 ring-purple-500/20 bg-purple-50/20' : 'border-stone-200 hover:border-stone-300'
           }`}
         >
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-stone-500">
-              {deficitStockCount > 0 ? 'Out / Negative Deficit' : 'Out of Stock'}
+          <div className="min-w-0">
+            <span className="block text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-stone-500 truncate">
+              {deficitStockCount > 0 ? 'Out / Deficit' : 'Out of Stock'}
             </span>
-            <div className={`w-8 h-8 rounded-xl flex items-center justify-center transition-colors ${
-              deficitStockCount > 0 ? 'bg-purple-100 text-purple-700' : outOfStockCount > 0 ? 'bg-rose-100 text-rose-700' : 'bg-stone-100 text-stone-400'
-            }`}>
-              <XCircle className="w-4 h-4" />
+            <div className="flex items-center gap-1.5 mt-0.5">
+              <h3 className={`text-sm sm:text-base font-black leading-none ${deficitStockCount > 0 ? 'text-purple-700' : outOfStockCount > 0 ? 'text-rose-700' : 'text-stone-900'}`}>
+                {deficitStockCount > 0 ? `${outOfStockCount + deficitStockCount}` : outOfStockCount}
+              </h3>
+              {deficitStockCount > 0 ? (
+                <span className="text-[9px] font-extrabold text-purple-700 bg-purple-100 px-1 py-0.2 rounded">
+                  {deficitStockCount} Deficit
+                </span>
+              ) : outOfStockCount > 0 ? (
+                <span className="text-[9px] font-extrabold text-rose-700 bg-rose-100 px-1 py-0.2 rounded">
+                  Urgent
+                </span>
+              ) : null}
             </div>
           </div>
-          <div className="mt-1 flex items-baseline gap-1.5">
-            <h3 className={`text-xl sm:text-2xl font-black ${deficitStockCount > 0 ? 'text-purple-700' : outOfStockCount > 0 ? 'text-rose-700' : 'text-stone-900'}`}>
-              {deficitStockCount > 0 ? `${outOfStockCount + deficitStockCount}` : outOfStockCount}
-            </h3>
-            {deficitStockCount > 0 ? (
-              <span className="text-[10px] font-extrabold text-purple-700 bg-purple-100 px-1.5 py-0.2 rounded-md">
-                {deficitStockCount} Deficit (-)
-              </span>
-            ) : outOfStockCount > 0 ? (
-              <span className="text-[10px] font-extrabold text-rose-700 bg-rose-100 px-1.5 py-0.2 rounded-md">
-                Urgent
-              </span>
-            ) : null}
+          <div className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+            deficitStockCount > 0 ? 'bg-purple-100 text-purple-700' : outOfStockCount > 0 ? 'bg-rose-100 text-rose-700' : 'bg-stone-100 text-stone-400'
+          }`}>
+            <XCircle className="w-3.5 h-3.5" />
           </div>
         </button>
       </div>
