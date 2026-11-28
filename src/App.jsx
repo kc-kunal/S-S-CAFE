@@ -1998,10 +1998,10 @@ export default function App() {
         {/* 🧭 SMOOTH COLLAPSIBLE SIDEBAR NAVIGATION (Hamburger Toggle) */}
         <aside
           aria-hidden={!isSidebarOpen}
-          className={`shrink-0 bg-white rounded-2xl border border-slate-200 shadow-xs md:sticky md:top-20 lg:top-[5.25rem] md:max-h-[calc(100vh-5.5rem)] md:overflow-y-auto z-20 self-start scrollbar-none transition-all duration-300 ease-in-out ${
+          className={`shrink-0 md:order-last bg-white rounded-2xl border border-slate-200 shadow-xs md:sticky md:top-20 lg:top-[5.25rem] md:max-h-[calc(100vh-5.5rem)] md:overflow-y-auto z-20 self-start scrollbar-none transition-all duration-300 ease-in-out ${
             isSidebarOpen
               ? 'w-full md:w-52 lg:w-56 xl:w-60 p-2 sm:p-2.5 space-y-2 opacity-100 translate-x-0 max-h-[500px]'
-              : 'w-full md:w-0 max-h-0 md:max-h-[calc(100vh-5.5rem)] p-0 border-0 opacity-0 -translate-x-4 overflow-hidden pointer-events-none shadow-none'
+              : 'w-full md:w-0 max-h-0 md:max-h-[calc(100vh-5.5rem)] p-0 border-0 opacity-0 translate-x-4 overflow-hidden pointer-events-none shadow-none'
           }`}
         >
           

@@ -1347,8 +1347,8 @@ export default function SalesTracker({
         {/* WORKSPACE: LEFT (TOUCH MENU) + RIGHT (LIVE ORDER PAD / CART) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-stone-200">
           
-          {/* LEFT COLUMN: TOUCH MENU (8 cols on lg/xl, 9 on 2xl) */}
-          <div className="lg:col-span-8 xl:col-span-8 2xl:col-span-9 p-2.5 sm:p-3 space-y-2.5">
+          {/* LEFT COLUMN: TOUCH MENU (9 cols — 75% width for 5 roomy items per row) */}
+          <div className="lg:col-span-9 xl:col-span-9 2xl:col-span-9 p-2.5 sm:p-3 space-y-2.5">
             
             {/* Search & Category Pills */}
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
@@ -1417,7 +1417,7 @@ export default function SalesTracker({
                         </h4>
                       </div>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-4 2xl:grid-cols-5 gap-2.5">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-5 2xl:grid-cols-5 gap-2">
                         {items.map((item) => {
                           const stockStatus = getRecipeStockStatus(item);
                           const currentCart = punchTab === 'counter' ? counterCart : onlineCart;
@@ -1583,8 +1583,8 @@ export default function SalesTracker({
 
           </div>
 
-          {/* RIGHT COLUMN: LIVE ORDER PAD & CART (4 cols on lg/xl, 3 on 2xl) */}
-          <div className="lg:col-span-4 xl:col-span-4 2xl:col-span-3 p-3 sm:p-3.5 bg-stone-50/70 flex flex-col justify-between">
+          {/* RIGHT COLUMN: LIVE ORDER PAD & CART (Compact 3 cols) */}
+          <div className="lg:col-span-3 xl:col-span-3 2xl:col-span-3 p-2.5 sm:p-3 bg-stone-50/70 flex flex-col justify-between">
             
             {punchTab === 'counter' ? (
               /* ========================================================== */
