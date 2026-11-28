@@ -52,6 +52,9 @@ import {
   convertQuantity,
   findMatchingInventoryItem,
   getTodayDateString,
+  addStockBatchFIFO,
+  deductStockFIFO,
+  removeProcurementBatchFIFO,
   INITIAL_INVENTORY_ITEMS,
   RESTAURANT_HOTEL_INVENTORY_ITEMS,
   RESTAURANT_HOTEL_MENU_ITEMS,
@@ -772,13 +775,8 @@ export default function App() {
         // Convert wastage entry unit to the inventory base unit (e.g. Kg <-> gm, L <-> ml)
         const convertedDeduct = convertQuantity(Number(entry.quantity) || 0, entry.unit, item.unit);
         deductedQty = convertedDeduct;
-        const newStock = Math.round((Number(item.currentStock) - convertedDeduct) * 100) / 100;
-        return {
-          ...item,
-          currentStock: newStock,
-          lastUpdated: new Date().toISOString().split('T')[0],
-          _syncPending: true
-        };
+        const { updatedItem } = deductStockFIFO(item, convertedDeduct);
+        return { ...updatedItem, _syncPending: true };
       }
       return item;
     });
@@ -804,13 +802,8 @@ export default function App() {
 
         if (isMatch) {
           const convertedRevert = convertQuantity(Number(toDelete.quantity) || 0, toDelete.unit, item.unit);
-          const newStock = Math.round((Number(item.currentStock) + convertedRevert) * 100) / 100;
-          return {
-            ...item,
-            currentStock: newStock,
-            lastUpdated: new Date().toISOString().split('T')[0],
-            _syncPending: true
-          };
+          const restored = addStockBatchFIFO(item, convertedRevert, Number(item.unitCost) || 0);
+          return { ...restored, _syncPending: true };
         }
         return item;
       });
@@ -863,14 +856,8 @@ export default function App() {
             const invItem = currentInv[matchedInvIdx];
             const recipeNeeded = (Number(r.quantity) || 0) * qty;
             const deductAmount = convertQuantity(recipeNeeded, r.unit || invItem.unit, invItem.unit);
-            const newStock = Math.round((Number(invItem.currentStock) - deductAmount) * 100) / 100;
-            currentInv[matchedInvIdx] = {
-              ...invItem,
-              currentStock: newStock,
-              lastUpdated: todayStr,
-              updatedAt: new Date().toISOString(),
-              _syncPending: true
-            };
+            const { updatedItem } = deductStockFIFO(invItem, deductAmount);
+            currentInv[matchedInvIdx] = { ...updatedItem, _syncPending: true };
             deductedIdsForSale.add(String(invItem.id));
             deductedSummary.push(`${deductAmount} ${invItem.unit} ${invItem.materialName}`);
           }
@@ -881,14 +868,8 @@ export default function App() {
         );
         if (directIndex !== -1) {
           const inv = currentInv[directIndex];
-          const newStock = Math.round((Number(inv.currentStock) - qty) * 100) / 100;
-          currentInv[directIndex] = {
-            ...inv,
-            currentStock: newStock,
-            lastUpdated: todayStr,
-            updatedAt: new Date().toISOString(),
-            _syncPending: true
-          };
+          const { updatedItem } = deductStockFIFO(inv, qty);
+          currentInv[directIndex] = { ...updatedItem, _syncPending: true };
           deductedIdsForSale.add(String(inv.id));
           deductedSummary.push(`${qty} ${inv.unit} ${inv.materialName}`);
         }
@@ -907,13 +888,8 @@ export default function App() {
          i.materialName.toLowerCase().includes('parcel bag'))
       );
       if (bagIndex !== -1) {
-        currentInv[bagIndex] = {
-          ...currentInv[bagIndex],
-          currentStock: Math.round((Number(currentInv[bagIndex].currentStock) - 1) * 100) / 100,
-          lastUpdated: todayStr,
-          updatedAt: new Date().toISOString(),
-          _syncPending: true
-        };
+        const { updatedItem } = deductStockFIFO(currentInv[bagIndex], 1);
+        currentInv[bagIndex] = { ...updatedItem, _syncPending: true };
         packagingDeducted.push(`1x ${currentInv[bagIndex].materialName}`);
       }
     }
@@ -959,13 +935,8 @@ export default function App() {
 
       if (explicitIndices.length > 0) {
         explicitIndices.forEach(idx => {
-          currentInv[idx] = {
-            ...currentInv[idx],
-            currentStock: Math.round((Number(currentInv[idx].currentStock) - qty) * 100) / 100,
-            lastUpdated: todayStr,
-            updatedAt: new Date().toISOString(),
-            _syncPending: true
-          };
+          const { updatedItem } = deductStockFIFO(currentInv[idx], qty);
+          currentInv[idx] = { ...updatedItem, _syncPending: true };
           packagingDeducted.push(`${qty}x ${currentInv[idx].materialName}`);
         });
         return;
@@ -1000,13 +971,8 @@ export default function App() {
       }
 
       if (fallbackIdx !== -1) {
-        currentInv[fallbackIdx] = {
-          ...currentInv[fallbackIdx],
-          currentStock: Math.round((Number(currentInv[fallbackIdx].currentStock) - qty) * 100) / 100,
-          lastUpdated: todayStr,
-          updatedAt: new Date().toISOString(),
-          _syncPending: true
-        };
+        const { updatedItem } = deductStockFIFO(currentInv[fallbackIdx], qty);
+        currentInv[fallbackIdx] = { ...updatedItem, _syncPending: true };
         packagingDeducted.push(`${qty}x ${currentInv[fallbackIdx].materialName}`);
       }
     });
@@ -1125,13 +1091,10 @@ export default function App() {
             // If diff > 0 (reduced qty): restore into stock; if diff < 0 (increased qty): deduct additional stock
             const recipeChange = (Number(recipeMatch.quantity) || 0) * diff;
             const changeAmount = convertQuantity(recipeChange, recipeMatch.unit, invItem.unit);
-            const newStock = Math.round((Number(invItem.currentStock) + changeAmount) * 100) / 100;
-            return {
-              ...invItem,
-              currentStock: newStock,
-              lastUpdated: new Date().toISOString().split('T')[0],
-              _syncPending: true
-            };
+            const nextItem = changeAmount > 0
+              ? addStockBatchFIFO(invItem, changeAmount, Number(invItem.unitCost) || 0)
+              : deductStockFIFO(invItem, Math.abs(changeAmount)).updatedItem;
+            return { ...nextItem, _syncPending: true };
           }
           return invItem;
         });
@@ -1164,13 +1127,8 @@ export default function App() {
           if (recipeMatch) {
             const returnInRecipe = (Number(recipeMatch.quantity) || 0) * returnUnits;
             const returnAmount = convertQuantity(returnInRecipe, recipeMatch.unit, invItem.unit);
-            const newStock = Math.round((Number(invItem.currentStock) + returnAmount) * 100) / 100;
-            return {
-              ...invItem,
-              currentStock: newStock,
-              lastUpdated: new Date().toISOString().split('T')[0],
-              _syncPending: true
-            };
+            const restored = addStockBatchFIFO(invItem, returnAmount, Number(invItem.unitCost) || 0);
+            return { ...restored, _syncPending: true };
           }
           return invItem;
         });
@@ -1197,14 +1155,10 @@ export default function App() {
       // Unit rate must be calculated per INVENTORY UNIT (e.g. per gram or per ml, NOT per kg or per liter)
       const costPerInvUnit = convertedQty > 0 ? (totalPurchasedCost / convertedQty) : (Number(newProc.ratePerUnit) || matchedItem.unitCost);
       const roundedCostPerInvUnit = Math.round(costPerInvUnit * 10000) / 10000;
+      const effectiveRate = roundedCostPerInvUnit > 0 ? roundedCostPerInvUnit : (Number(matchedItem.unitCost) || 0);
 
-      const newStock = Math.round((Number(matchedItem.currentStock) + convertedQty) * 100) / 100;
       const updatedItem = {
-        ...matchedItem,
-        currentStock: newStock,
-        unitCost: roundedCostPerInvUnit > 0 ? roundedCostPerInvUnit : matchedItem.unitCost,
-        lastUpdated: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
+        ...addStockBatchFIFO(matchedItem, convertedQty, effectiveRate, { procurementId: newProc.id }),
         _syncPending: true
       };
       // Place recently replenished item right at the top
@@ -1222,6 +1176,7 @@ export default function App() {
       const totalPurchasedCost = Number(newProc.totalCost) || (qty * (Number(newProc.ratePerUnit) || 0));
       const costPerInvUnit = qty > 0 ? (totalPurchasedCost / qty) : (Number(newProc.ratePerUnit) || 0);
       const roundedCostPerInvUnit = Math.round(costPerInvUnit * 10000) / 10000;
+      const nowIso = new Date().toISOString();
 
       const newItem = {
         id: `inv-${Date.now()}`,
@@ -1231,8 +1186,10 @@ export default function App() {
         unit: matUnit,
         reorderLevel: 5,
         unitCost: roundedCostPerInvUnit,
-        lastUpdated: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
+        latestRate: roundedCostPerInvUnit,
+        stockBatches: qty > 0 ? [{ id: `batch-${Date.now()}`, qty, unitCost: roundedCostPerInvUnit, addedAt: nowIso, procurementId: newProc.id }] : [],
+        lastUpdated: nowIso,
+        updatedAt: nowIso,
         _syncPending: true
       };
       updatedInv = [newItem, ...inventoryItems];
@@ -1257,12 +1214,8 @@ export default function App() {
         const convertedQty = convertQuantity(qty, toDelete.unit, matchedItem.unit);
         const updatedInv = inventoryItems.map(inv => {
           if (inv.id === matchedItem.id) {
-            const newStock = Math.round((Number(inv.currentStock) - convertedQty) * 100) / 100;
             return {
-              ...inv,
-              currentStock: newStock,
-              lastUpdated: new Date().toISOString(),
-              updatedAt: new Date().toISOString(),
+              ...removeProcurementBatchFIFO(inv, convertedQty, toDelete.id),
               _syncPending: true
             };
           }
@@ -1365,13 +1318,58 @@ export default function App() {
     const prevStock = existingItem ? (Number(existingItem.currentStock) || 0) : 0;
     const newStock = Number(itemToSave.currentStock) || 0;
     const addedStock = Math.round((newStock - prevStock) * 100) / 100;
+    const newRate = Number(itemToSave.unitCost) || 0;
+    const nowIso = new Date().toISOString();
 
-    const enrichedItem = {
+    let procEntry = null;
+    if (addedStock > 0 && purchaseSyncOptions?.recordAsPurchase !== false) {
+      procEntry = buildQuickProcurementEntry(
+        itemToSave,
+        addedStock,
+        existingItem ? 'Quick Edit Stock Add' : 'Opening / Initial Stock'
+      );
+    }
+
+    let finalItem = {
       ...itemToSave,
-      lastUpdated: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      lastUpdated: nowIso,
+      updatedAt: nowIso,
       _syncPending: true
     };
+
+    if (existingItem) {
+      if (addedStock > 0) {
+        finalItem = {
+          ...addStockBatchFIFO(
+            { ...existingItem, ...itemToSave, currentStock: prevStock },
+            addedStock,
+            newRate,
+            { procurementId: procEntry?.id }
+          ),
+          _syncPending: true
+        };
+      } else if (addedStock < 0) {
+        const { updatedItem } = deductStockFIFO(
+          { ...existingItem, ...itemToSave, currentStock: prevStock },
+          Math.abs(addedStock)
+        );
+        finalItem = { ...updatedItem, _syncPending: true };
+      } else if (existingItem.stockBatches?.length === 1) {
+        finalItem.stockBatches = [{ ...existingItem.stockBatches[0], unitCost: newRate }];
+        finalItem.latestRate = newRate;
+      }
+    } else if (newStock > 0) {
+      finalItem.stockBatches = [{
+        id: `batch-${Date.now()}`,
+        qty: newStock,
+        unitCost: newRate,
+        addedAt: nowIso,
+        procurementId: procEntry?.id
+      }];
+      finalItem.latestRate = newRate;
+    }
+
+    const enrichedItem = finalItem;
     let updated;
     if (existingItem) {
       updated = [enrichedItem, ...inventoryItems.filter(i => i.id !== itemToSave.id)];
@@ -1382,12 +1380,7 @@ export default function App() {
     }
     updateInventory(updated);
 
-    if (addedStock > 0 && purchaseSyncOptions?.recordAsPurchase !== false) {
-      const procEntry = buildQuickProcurementEntry(
-        enrichedItem,
-        addedStock,
-        existingItem ? 'Quick Edit Stock Add' : 'Opening / Initial Stock'
-      );
+    if (procEntry) {
       updateProcurement([procEntry, ...procurementLogs]);
     }
 
@@ -1411,22 +1404,21 @@ export default function App() {
   const handleAdjustStock = (id, delta) => {
     const target = inventoryItems.find(i => i.id === id);
     if (!target) return;
-    const newStock = Math.round((Number(target.currentStock) + delta) * 100) / 100;
-    const updatedItem = {
-      ...target,
-      currentStock: newStock,
-      lastUpdated: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      _syncPending: true
-    };
-    const updated = [updatedItem, ...inventoryItems.filter(i => i.id !== id)];
-    updateInventory(updated);
 
     if (delta > 0) {
-      const procEntry = buildQuickProcurementEntry(updatedItem, delta, 'Quick Adjust (+Stock)');
+      const procEntry = buildQuickProcurementEntry(target, delta, 'Quick Adjust (+Stock)');
+      const updatedItem = {
+        ...addStockBatchFIFO(target, delta, Number(target.unitCost) || 0, { procurementId: procEntry.id }),
+        _syncPending: true
+      };
+      const updated = [updatedItem, ...inventoryItems.filter(i => i.id !== id)];
+      updateInventory(updated);
       updateProcurement([procEntry, ...procurementLogs]);
       showToast(`+${delta} ${target.unit} added to "${target.materialName}" & Purchase History!`);
     } else {
+      const { updatedItem } = deductStockFIFO(target, Math.abs(delta));
+      const updated = [{ ...updatedItem, _syncPending: true }, ...inventoryItems.filter(i => i.id !== id)];
+      updateInventory(updated);
       showToast(`Stock balance adjusted (${delta})`);
     }
   };

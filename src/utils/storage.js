@@ -2159,4 +2159,204 @@ export const findSuggestedRecipeForItem = (itemName) => {
   return [];
 };
 
+// ==========================================
+// FIFO Stock Batch Helpers (Multi-Rate Tracking)
+// ==========================================
+const roundStock2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const roundRate4 = (n) => Math.round((Number(n) || 0) * 10000) / 10000;
+
+/**
+ * Returns normalized positive FIFO stock batches for an inventory item.
+ * Backward-compatible: items without `stockBatches` yield one batch from `currentStock` & `unitCost`.
+ */
+export const getInventoryBatches = (item) => {
+  if (!item) return [];
+  const stock = roundStock2(item.currentStock);
+  const fallbackRate = roundRate4(item.unitCost);
+
+  if (Array.isArray(item.stockBatches) && item.stockBatches.length > 0) {
+    const clean = item.stockBatches
+      .map(b => ({
+        id: b.id || `batch-${Math.random().toString(36).slice(2, 7)}`,
+        qty: roundStock2(b.qty),
+        unitCost: roundRate4(b.unitCost),
+        addedAt: b.addedAt || item.lastUpdated || new Date().toISOString(),
+        procurementId: b.procurementId
+      }))
+      .filter(b => b.qty > 0);
+
+    if (stock <= 0) return [];
+    const batchSum = roundStock2(clean.reduce((s, b) => s + b.qty, 0));
+    if (Math.abs(batchSum - stock) <= 0.05) return clean;
+
+    // Reconcile if currentStock drifted from batches
+    if (batchSum > stock && clean.length > 0) {
+      let excess = roundStock2(batchSum - stock);
+      const reconciled = clean.map(b => ({ ...b }));
+      for (let i = reconciled.length - 1; i >= 0 && excess > 0; i--) {
+        const cut = Math.min(reconciled[i].qty, excess);
+        reconciled[i].qty = roundStock2(reconciled[i].qty - cut);
+        excess = roundStock2(excess - cut);
+      }
+      return reconciled.filter(b => b.qty > 0);
+    }
+    if (batchSum < stock) {
+      const diff = roundStock2(stock - batchSum);
+      return [...clean, { id: `batch-adj-${Date.now()}`, qty: diff, unitCost: fallbackRate, addedAt: new Date().toISOString() }];
+    }
+  }
+
+  return stock > 0
+    ? [{ id: 'batch-initial', qty: stock, unitCost: fallbackRate, addedAt: item.lastUpdated || new Date().toISOString() }]
+    : [];
+};
+
+/**
+ * Accurate stock valuation summing each FIFO batch (qty * batch.unitCost).
+ */
+export const getInventoryItemValuation = (item) => {
+  if (!item) return 0;
+  const batches = getInventoryBatches(item);
+  if (batches.length > 0) {
+    return batches.reduce((sum, b) => sum + (Math.max(0, Number(b.qty) || 0) * (Number(b.unitCost) || 0)), 0);
+  }
+  return Math.max(0, Number(item.currentStock) || 0) * (Number(item.unitCost) || 0);
+};
+
+/**
+ * Add newly purchased stock at `newRate` using FIFO batches.
+ * Old stock retains its old rate; new stock gets a new batch if rate differs.
+ */
+export const addStockBatchFIFO = (item, addedQty, newRate, meta = {}) => {
+  const qty = roundStock2(addedQty);
+  if (!item || qty <= 0) return item;
+
+  const prevStock = roundStock2(item.currentStock);
+  const rate = roundRate4(newRate !== undefined && newRate !== null ? newRate : item.unitCost);
+  const nowIso = new Date().toISOString();
+
+  let batches = getInventoryBatches(item).map(b => ({ ...b }));
+  // If item was in negative deficit, new purchase covers deficit first
+  const positiveAdded = prevStock < 0 ? roundStock2(prevStock + qty) : qty;
+
+  if (positiveAdded > 0) {
+    const lastBatch = batches[batches.length - 1];
+    if (lastBatch && Math.abs((Number(lastBatch.unitCost) || 0) - rate) < 0.0001 && !meta.forceNewBatch) {
+      lastBatch.qty = roundStock2(lastBatch.qty + positiveAdded);
+      if (meta.procurementId && !lastBatch.procurementId) lastBatch.procurementId = meta.procurementId;
+    } else {
+      batches.push({
+        id: `batch-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        qty: positiveAdded,
+        unitCost: rate,
+        addedAt: nowIso,
+        procurementId: meta.procurementId
+      });
+    }
+  }
+
+  const nextStock = roundStock2(prevStock + qty);
+  const activeFrontRate = batches.length > 0 ? batches[0].unitCost : rate;
+
+  return {
+    ...item,
+    currentStock: nextStock,
+    unitCost: activeFrontRate,
+    latestRate: rate,
+    stockBatches: batches,
+    lastUpdated: nowIso,
+    updatedAt: nowIso
+  };
+};
+
+/**
+ * Deduct stock in strict FIFO order (oldest rate batch first).
+ * Automatically advances `unitCost` to the next batch's rate once old stock finishes.
+ */
+export const deductStockFIFO = (item, deductQty) => {
+  const qty = roundStock2(deductQty);
+  if (!item || qty <= 0) return { updatedItem: item, deductedCost: 0 };
+
+  const prevStock = roundStock2(item.currentStock);
+  const batches = getInventoryBatches(item).map(b => ({ ...b }));
+  let remaining = qty;
+  let deductedCost = 0;
+  let lastUsedRate = roundRate4(item.unitCost);
+
+  for (let i = 0; i < batches.length && remaining > 0; i++) {
+    const b = batches[i];
+    if (b.qty <= 0) continue;
+    const take = Math.min(b.qty, remaining);
+    deductedCost += take * (Number(b.unitCost) || 0);
+    lastUsedRate = Number(b.unitCost) || lastUsedRate;
+    b.qty = roundStock2(b.qty - take);
+    remaining = roundStock2(remaining - take);
+  }
+
+  if (remaining > 0) {
+    deductedCost += remaining * lastUsedRate;
+  }
+
+  const activeBatches = batches.filter(b => b.qty > 0);
+  const nextStock = roundStock2(prevStock - qty);
+  const nextActiveRate = activeBatches.length > 0
+    ? activeBatches[0].unitCost
+    : (roundRate4(item.latestRate) || lastUsedRate);
+  const nowIso = new Date().toISOString();
+
+  return {
+    updatedItem: {
+      ...item,
+      currentStock: nextStock,
+      unitCost: nextActiveRate,
+      stockBatches: activeBatches,
+      lastUpdated: nowIso,
+      updatedAt: nowIso
+    },
+    deductedCost: roundStock2(deductedCost)
+  };
+};
+
+/**
+ * Revert a deleted purchase entry from FIFO batches (matching procurementId if present, or from newest batch).
+ */
+export const removeProcurementBatchFIFO = (item, revertQty, procurementId = null) => {
+  const qty = roundStock2(revertQty);
+  if (!item || qty <= 0) return item;
+
+  const batches = getInventoryBatches(item).map(b => ({ ...b }));
+  let remaining = qty;
+
+  if (procurementId) {
+    const idx = batches.findIndex(b => b.procurementId === procurementId);
+    if (idx !== -1) {
+      const take = Math.min(batches[idx].qty, remaining);
+      batches[idx].qty = roundStock2(batches[idx].qty - take);
+      remaining = roundStock2(remaining - take);
+    }
+  }
+
+  for (let i = batches.length - 1; i >= 0 && remaining > 0; i--) {
+    if (batches[i].qty <= 0) continue;
+    const take = Math.min(batches[i].qty, remaining);
+    batches[i].qty = roundStock2(batches[i].qty - take);
+    remaining = roundStock2(remaining - take);
+  }
+
+  const activeBatches = batches.filter(b => b.qty > 0);
+  const nextStock = roundStock2((Number(item.currentStock) || 0) - qty);
+  const nextRate = activeBatches.length > 0 ? activeBatches[0].unitCost : (Number(item.unitCost) || 0);
+  const nowIso = new Date().toISOString();
+
+  return {
+    ...item,
+    currentStock: nextStock,
+    unitCost: nextRate,
+    stockBatches: activeBatches,
+    lastUpdated: nowIso,
+    updatedAt: nowIso
+  };
+};
+
+
 

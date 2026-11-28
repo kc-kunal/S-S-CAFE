@@ -20,7 +20,9 @@ import {
   findMatchingInventoryItem,
   convertQuantity,
   getTodayDateString,
-  levenshteinDistance
+  levenshteinDistance,
+  getInventoryBatches,
+  getInventoryItemValuation
 } from '../utils/storage';
 
 const normalizeMaterialText = (text = '') =>
@@ -570,15 +572,19 @@ export default function InventoryTracker({
   const openPurchaseModal = (preselectedItem = null) => {
     const today = getTodayDateString(0);
     if (preselectedItem) {
-      const rate = Number(preselectedItem.unitCost) || '';
+      const prevLog = (procurementLogs || []).find(
+        p => String(p?.materialName || '').toLowerCase().trim() === String(preselectedItem.materialName || '').toLowerCase().trim()
+      );
+      const rawRate = preselectedItem.latestRate ?? prevLog?.ratePerUnit ?? preselectedItem.unitCost ?? '';
+      const rate = Number(rawRate);
       setPurchaseForm({
         materialName: preselectedItem.materialName || '',
         category: preselectedItem.category || 'Groceries',
         quantity: '',
-        unit: preselectedItem.unit || 'Kg',
-        ratePerUnit: rate ? String(Math.round(rate * 10000) / 10000) : '',
+        unit: prevLog?.unit || preselectedItem.unit || 'Kg',
+        ratePerUnit: rate > 0 ? String(Math.round(rate * 10000) / 10000) : '',
         totalCost: '',
-        supplier: '',
+        supplier: prevLog?.supplier || '',
         date: today
       });
     } else {
@@ -668,16 +674,17 @@ export default function InventoryTracker({
 
   const handlePurchaseSubmit = (e) => {
     e.preventDefault();
-    if (!purchaseForm.materialName.trim() || !purchaseForm.quantity || !purchaseForm.totalCost) return;
+    const q = Number(purchaseForm.quantity);
+    if (!purchaseForm.materialName.trim() || !q || q <= 0) return;
     if (!onAddProcurement) return;
 
     const trimmedName = purchaseForm.materialName.trim();
     const matched = findMatchingInventoryItem(trimmedName, inventoryItems);
     const finalName = matched ? matched.materialName : trimmedName;
     const now = new Date();
-    const q = Number(purchaseForm.quantity);
-    const tc = Number(purchaseForm.totalCost);
-    const calculatedRate = (tc && q) ? (tc / q) : (Number(purchaseForm.ratePerUnit) || 0);
+    const rateInput = Number(purchaseForm.ratePerUnit);
+    const tcInput = purchaseForm.totalCost !== '' ? Number(purchaseForm.totalCost) : (rateInput >= 0 ? Math.round(q * rateInput * 100) / 100 : 0);
+    const calculatedRate = (tcInput && q) ? (tcInput / q) : (rateInput || 0);
 
     const newEntry = {
       id: `proc-${Date.now()}`,
@@ -686,7 +693,7 @@ export default function InventoryTracker({
       quantityReceived: q,
       unit: purchaseForm.unit || matched?.unit || 'Piece',
       ratePerUnit: Math.round(calculatedRate * 10000) / 10000,
-      totalCost: tc,
+      totalCost: tcInput,
       supplier: purchaseForm.supplier.trim(),
       date: purchaseForm.date || getTodayDateString(0),
       time: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -697,9 +704,14 @@ export default function InventoryTracker({
     setIsPurchaseModalOpen(false);
   };
 
+  const matchedPurchaseItem = useMemo(
+    () => findMatchingInventoryItem(purchaseForm.materialName, inventoryItems),
+    [purchaseForm.materialName, inventoryItems]
+  );
+
   // Derived Statistics
   const totalItems = inventoryItems.length;
-  const totalValuation = inventoryItems.reduce((sum, item) => sum + (Math.max(0, item.currentStock) * (item.unitCost || 0)), 0);
+  const totalValuation = inventoryItems.reduce((sum, item) => sum + getInventoryItemValuation(item), 0);
   const lowStockCount = inventoryItems.filter(item => item.currentStock > 0 && item.currentStock <= item.reorderLevel).length;
   const outOfStockCount = inventoryItems.filter(item => item.currentStock === 0).length;
   const deficitStockCount = inventoryItems.filter(item => item.currentStock < 0).length;
@@ -1046,7 +1058,8 @@ export default function InventoryTracker({
                   </thead>
                   <tbody className="divide-y divide-stone-100 text-stone-700">
                     {filteredItems.map(item => {
-                      const stockVal = Math.max(0, item.currentStock) * (item.unitCost || 0);
+                      const stockVal = getInventoryItemValuation(item);
+                      const batches = getInventoryBatches(item);
                       const isDeficit = item.currentStock < 0;
                       const isOut = item.currentStock === 0;
                       const isLow = item.currentStock > 0 && item.currentStock <= item.reorderLevel;
@@ -1103,6 +1116,23 @@ export default function InventoryTracker({
                                 <span className="text-[10px] font-bold text-stone-500 bg-stone-100 px-1.5 py-0.2 rounded-md mt-0.5">
                                   {qtyMeta.secondary}
                                 </span>
+                              )}
+                              {batches.length > 1 && (
+                                <div className="flex flex-wrap justify-center gap-1 mt-1">
+                                  {batches.map((b, bIdx) => (
+                                    <span
+                                      key={b.id || bIdx}
+                                      className={`text-[9px] font-bold px-1.5 py-0.2 rounded border ${
+                                        bIdx === 0
+                                          ? 'bg-amber-50 text-amber-900 border-amber-300'
+                                          : 'bg-sky-50 text-sky-900 border-sky-200'
+                                      }`}
+                                      title={bIdx === 0 ? 'Active FIFO batch (pehle deduct hoga)' : 'Next FIFO batch'}
+                                    >
+                                      {b.qty} @ ₹{b.unitCost}
+                                    </span>
+                                  ))}
+                                </div>
                               )}
                               <span className="text-[9px] text-stone-400">Alert ≤ {item.reorderLevel} {item.unit}</span>
                             </div>
@@ -1215,7 +1245,8 @@ export default function InventoryTracker({
               {/* Mobile Cards View */}
               <div className="md:hidden space-y-2.5">
                 {filteredItems.map(item => {
-                  const stockVal = Math.max(0, item.currentStock) * (item.unitCost || 0);
+                  const stockVal = getInventoryItemValuation(item);
+                  const batches = getInventoryBatches(item);
                   const isOut = item.currentStock <= 0;
                   const isLow = item.currentStock > 0 && item.currentStock <= item.reorderLevel;
                   const rateMeta = formatStockRate(item);
@@ -1279,6 +1310,22 @@ export default function InventoryTracker({
                           <span className="text-xs font-black text-amber-900 block">₹{Math.round(stockVal).toLocaleString()}</span>
                         </div>
                       </div>
+
+                      {batches.length > 1 && (
+                        <div className="flex flex-wrap items-center gap-1 bg-white px-2 py-1.5 rounded-lg border border-stone-200 text-[9px]">
+                          <span className="font-extrabold text-stone-500 uppercase mr-0.5">FIFO Rates:</span>
+                          {batches.map((b, bIdx) => (
+                            <span
+                              key={b.id || bIdx}
+                              className={`font-bold px-1.5 py-0.2 rounded border ${
+                                bIdx === 0 ? 'bg-amber-50 text-amber-900 border-amber-300' : 'bg-sky-50 text-sky-900 border-sky-200'
+                              }`}
+                            >
+                              {b.qty} @ ₹{b.unitCost}
+                            </span>
+                          ))}
+                        </div>
+                      )}
 
                       {/* Linked Menu Summary Row */}
                       <button
@@ -1475,40 +1522,39 @@ export default function InventoryTracker({
                             : 'Milte-julte existing materials:'}
                         </span>
                       </div>
-                      <div className="space-y-1 max-h-32 overflow-y-auto">
+                      <div className="space-y-1 max-h-36 overflow-y-auto">
                         {similarMaterialMatches.map(({ item: match, isDuplicate }) => (
                           <div
                             key={match.id}
-                            className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-xs ${
-                              isDuplicate ? 'bg-white border-amber-400' : 'bg-white/80 border-stone-200'
+                            onClick={() => {
+                              setIsModalOpen(false);
+                              openPurchaseModal(match);
+                            }}
+                            className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-xs cursor-pointer transition-colors ${
+                              isDuplicate ? 'bg-white hover:bg-emerald-50/70 border-amber-400' : 'bg-white/80 hover:bg-emerald-50/50 border-stone-200'
                             }`}
+                            title="Click karke seedha iska naya stock aur rate add karein"
                           >
                             <div className="min-w-0">
                               <span className="font-bold text-stone-900 truncate block">{match.materialName}</span>
                               <span className="text-[10px] text-stone-500">
-                                Stock: <strong>{match.currentStock} {match.unit}</strong> • {match.category}
+                                Stock: <strong>{match.currentStock} {match.unit}</strong> • Rate: <strong>₹{match.unitCost || 0}/{match.unit}</strong> • {match.category}
                               </span>
                             </div>
                             <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="px-2 py-1 bg-emerald-600 text-white rounded-md text-[10px] font-extrabold">
+                                + Add Stock
+                              </span>
                               <button
                                 type="button"
-                                onClick={() => handleOpenEdit(match)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleOpenEdit(match);
+                                }}
                                 className="px-2 py-1 bg-amber-100 hover:bg-amber-200 text-amber-950 rounded-md text-[10px] font-extrabold cursor-pointer"
                               >
-                                Edit Existing
+                                Edit Rules
                               </button>
-                              {onAddProcurement && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setIsModalOpen(false);
-                                    openPurchaseModal(match);
-                                  }}
-                                  className="px-2 py-1 bg-emerald-100 hover:bg-emerald-200 text-emerald-900 rounded-md text-[10px] font-extrabold cursor-pointer"
-                                >
-                                  + Stock In
-                                </button>
-                              )}
                             </div>
                           </div>
                         ))}
@@ -2045,6 +2091,28 @@ export default function InventoryTracker({
             </div>
 
             <form onSubmit={handlePurchaseSubmit} className="p-4 sm:p-5 space-y-3.5">
+              {/* Existing Material Info & FIFO Preview Banner */}
+              {matchedPurchaseItem && (
+                <div className="p-2.5 bg-indigo-50 border border-indigo-200 rounded-xl text-[11px] text-indigo-950 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-extrabold">✓ "{matchedPurchaseItem.materialName}" pehle se set hai</span>
+                    <span className="font-bold bg-white px-2 py-0.5 rounded border border-indigo-200">
+                      Stock: {matchedPurchaseItem.currentStock} {matchedPurchaseItem.unit} @ ₹{matchedPurchaseItem.unitCost || 0}
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-indigo-800">
+                    Menu items &amp; recipe use pehle se saved hain — bas kitni quantity kharidi aur rate dal dein.
+                  </p>
+                  {purchaseForm.ratePerUnit !== '' &&
+                    Number(matchedPurchaseItem.currentStock) > 0 &&
+                    Math.abs(Number(purchaseForm.ratePerUnit) - (Number(matchedPurchaseItem.unitCost) || 0)) > 0.001 && (
+                    <div className="pt-1 border-t border-indigo-200/80 text-[10px] font-bold text-amber-900">
+                      ⚡ FIFO Rate Active: Purana {matchedPurchaseItem.currentStock} {matchedPurchaseItem.unit} pehle ₹{matchedPurchaseItem.unitCost || 0} me deduct hoga, fir naya stock ₹{purchaseForm.ratePerUnit} me deduct hoga!
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Material Name with Autocomplete */}
               <div className="relative" ref={purchaseSuggestRef}>
                 <label className="block text-[11px] font-extrabold text-stone-700 uppercase mb-1">
@@ -2131,15 +2199,14 @@ export default function InventoryTracker({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-extrabold text-stone-700 uppercase mb-1">Total Bill (₹) *</label>
+                  <label className="block text-[11px] font-extrabold text-stone-700 uppercase mb-1">Total Bill (₹)</label>
                   <input
                     type="number"
-                    required
                     step="any"
                     min="0"
                     value={purchaseForm.totalCost}
                     onChange={(e) => handlePurchaseTotalChange(e.target.value)}
-                    placeholder="₹ Total"
+                    placeholder="Auto: Qty × Rate"
                     className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs font-black bg-amber-50/70 focus:outline-none focus:border-amber-500"
                   />
                 </div>
