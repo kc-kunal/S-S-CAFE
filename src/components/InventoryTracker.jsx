@@ -1005,28 +1005,6 @@ export default function InventoryTracker({
 
           {/* Primary Action Buttons */}
           <div className="flex flex-wrap items-center gap-2">
-            {onAddProcurement && (
-              <button
-                type="button"
-                onClick={() => openPurchaseModal(null)}
-                className="px-3.5 py-2 bg-stone-900 hover:bg-stone-800 text-amber-300 text-xs font-bold rounded-xl shadow-xs transition-all flex items-center gap-1.5 cursor-pointer border border-stone-700 active:scale-95"
-                title="Khareeda hua maal stock me add karein aur bill log karein"
-              >
-                <PackageCheck className="w-3.5 h-3.5 text-emerald-400" />
-                <span>+ Stock In (Purchase)</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => handleOpenAdd('Packaging')}
-              className="px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold rounded-xl shadow-2xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
-              title="Add Packaging Material (Box, Plate, Cup, Bag)"
-            >
-              <Package className="w-4 h-4 text-amber-700" />
-              <span>+ Add Packaging</span>
-            </button>
-
             <button
               type="button"
               onClick={() => handleOpenAdd('Groceries')}
@@ -1132,7 +1110,7 @@ export default function InventoryTracker({
                 <Package className="w-6 h-6" />
               </div>
               <p className="text-xs font-bold text-stone-700">No inventory materials found</p>
-              <p className="text-[11px] text-stone-400 mt-0.5">Clear filters or click "+ Add Material" / "+ Stock In (Purchase)" above.</p>
+              <p className="text-[11px] text-stone-400 mt-0.5">Clear filters or click "+ Add Material" above.</p>
             </div>
           ) : (
             <>
@@ -1458,7 +1436,7 @@ export default function InventoryTracker({
             <div className="text-center py-10 px-4">
               <PackageCheck className="w-10 h-10 mx-auto mb-2 text-stone-300" />
               <p className="text-xs font-bold text-stone-700">No purchase entries found</p>
-              <p className="text-[11px] text-stone-400 mt-0.5">Click "+ Stock In (Purchase)" to log purchased stock.</p>
+              <p className="text-[11px] text-stone-400 mt-0.5">Use "± Adjust Stock" or click "New Purchase Entry" to log purchased stock.</p>
             </div>
           ) : (
             <div className="overflow-x-auto rounded-xl border border-stone-200">
