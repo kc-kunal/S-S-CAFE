@@ -1293,7 +1293,7 @@ export default function App() {
     }
   };
 
-  const buildQuickProcurementEntry = (item, addedQty, sourceLabel = 'Quick Stock Add') => {
+  const buildQuickProcurementEntry = (item, addedQty, sourceLabel = 'Quick Stock Add', paymentMode = 'Cash') => {
     const now = new Date();
     const rate = Number(item.unitCost) || 0;
     return {
@@ -1305,6 +1305,7 @@ export default function App() {
       ratePerUnit: rate,
       totalCost: Math.round(addedQty * rate * 100) / 100,
       supplier: sourceLabel,
+      paymentMode: paymentMode || 'Cash',
       date: getTodayDateString(0),
       time: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       createdAt: now.toISOString(),
@@ -1326,7 +1327,8 @@ export default function App() {
       procEntry = buildQuickProcurementEntry(
         itemToSave,
         addedStock,
-        existingItem ? 'Quick Edit Stock Add' : 'Opening / Initial Stock'
+        existingItem ? 'Quick Edit Stock Add' : 'Opening / Initial Stock',
+        purchaseSyncOptions?.paymentMode || 'Cash'
       );
     }
 
@@ -1412,7 +1414,8 @@ export default function App() {
         ? buildQuickProcurementEntry(
             { ...target, unitCost: rate },
             delta,
-            options.note?.trim() || 'Quick Stock Add'
+            options.note?.trim() || 'Quick Stock Add',
+            options.paymentMode || 'Cash'
           )
         : null;
       const updatedItem = {
@@ -2459,6 +2462,7 @@ export default function App() {
         salesLogs={salesLogs}
         expenses={expenses}
         procurementLogs={procurementLogs}
+        wastageLogs={wastageLogs}
         khataLedger={khataLedger}
         closingHistory={dayClosings}
         onSaveDayClosing={handleSaveDayClosing}

@@ -223,6 +223,7 @@ export default function InventoryTracker({
     unit: 'Kg',
     ratePerUnit: '',
     recordAsPurchase: true,
+    paymentMode: 'Cash',
     recordAsWastage: true,
     reason: 'Spoiled / Kharab',
     note: ''
@@ -237,6 +238,7 @@ export default function InventoryTracker({
       unit: item.unit || 'Piece',
       ratePerUnit: rate > 0 ? String(Math.round(rate * 10000) / 10000) : '',
       recordAsPurchase: true,
+      paymentMode: 'Cash',
       recordAsWastage: true,
       reason: 'Spoiled / Kharab',
       note: ''
@@ -278,6 +280,7 @@ export default function InventoryTracker({
     }
     onAdjustStock(adjustingItem.id, adjustConvertedDelta, {
       recordAsPurchase: adjustForm.recordAsPurchase,
+      paymentMode: adjustForm.paymentMode,
       recordAsWastage: adjustForm.recordAsWastage,
       reason: adjustForm.note?.trim() || adjustForm.reason,
       ratePerUnit: ratePerInvUnit,
@@ -2417,6 +2420,33 @@ export default function InventoryTracker({
                     />
                     <span>Kharide hue stock (Purchase History) me bhi add karein</span>
                   </label>
+                  {adjustForm.recordAsPurchase && (
+                    <div className="flex items-center gap-2 pt-0.5">
+                      <span className="text-[10px] font-extrabold text-stone-500 uppercase">Payment:</span>
+                      <button
+                        type="button"
+                        onClick={() => setAdjustForm(prev => ({ ...prev, paymentMode: 'Cash' }))}
+                        className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold border cursor-pointer transition ${
+                          adjustForm.paymentMode === 'Cash'
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-white text-stone-600 border-stone-300'
+                        }`}
+                      >
+                        💵 Cash (Galla)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAdjustForm(prev => ({ ...prev, paymentMode: 'Online' }))}
+                        className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold border cursor-pointer transition ${
+                          adjustForm.paymentMode === 'Online'
+                            ? 'bg-sky-600 text-white border-sky-600'
+                            : 'bg-white text-stone-600 border-stone-300'
+                        }`}
+                      >
+                        📱 UPI / Online
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
