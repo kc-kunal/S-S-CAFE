@@ -1008,9 +1008,14 @@ export default function SalesTracker({
     });
   }, [filteredLogs]);
 
+  // 🔢 Total item quantity (units sold) across filtered logs (100% matches P&L totalUnitsSold)
+  const totalFilteredUnits = useMemo(() => {
+    return filteredLogs.reduce((sum, s) => sum + (Number(s.quantitySold) || 1), 0);
+  }, [filteredLogs]);
+
   // Handler to delete an entire Token Order and restore raw material stock for all its items
   const handleDeleteTokenOrder = (order) => {
-    if (window.confirm(`Kya aap Token "${order.token}" (${order.items.length} items • ₹${order.totalRevenue}) ko delete karna chahte hain? Sabhi raw materials wapas stock me add ho jayenge.`)) {
+    if (window.confirm(`Kya aap Token "${order.token}" (${order.totalUnits} items • ₹${order.totalRevenue}) ko delete karna chahte hain? Sabhi raw materials wapas stock me add ho jayenge.`)) {
       order.saleIds.forEach(id => onDeleteSale(id));
       if (showToast) {
         showToast(`Token Order ${order.token} successfully deleted`);
@@ -1412,7 +1417,7 @@ export default function SalesTracker({
                         </h4>
                       </div>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-5 2xl:grid-cols-6 gap-2">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-4 2xl:grid-cols-5 gap-2.5">
                         {items.map((item) => {
                           const stockStatus = getRecipeStockStatus(item);
                           const currentCart = punchTab === 'counter' ? counterCart : onlineCart;
@@ -1441,8 +1446,8 @@ export default function SalesTracker({
                             >
                               {/* Top: Name & Price */}
                               <div>
-                                <div className="flex items-start justify-between gap-1">
-                                  <h5 className="text-[11px] sm:text-xs font-bold text-stone-900 line-clamp-1 leading-tight group-hover:text-amber-900" title={item.name}>
+                                <div className="flex items-start justify-between gap-1.5">
+                                  <h5 className="text-[11px] sm:text-xs font-bold text-stone-900 break-words leading-snug group-hover:text-amber-900" title={item.name}>
                                     {item.name}
                                   </h5>
                                   <span className="text-[11px] sm:text-xs font-black text-amber-800 shrink-0">
@@ -1639,7 +1644,7 @@ export default function SalesTracker({
                             className="bg-white p-2 rounded-lg border border-stone-200 flex items-center justify-between gap-2 shadow-2xs"
                           >
                             <div className="min-w-0 flex-1">
-                              <h6 className="text-xs font-bold text-stone-900 truncate">{entry.item.name}</h6>
+                              <h6 className="text-xs font-bold text-stone-900 break-words leading-snug">{entry.item.name}</h6>
                               <div className="text-[11px] text-stone-500 font-semibold">
                                 ₹{entry.price} × {entry.qty} = <span className={`font-bold ${currentTheme.totalText}`}>₹{entry.price * entry.qty}</span>
                               </div>
@@ -1850,7 +1855,7 @@ export default function SalesTracker({
                             className="bg-white p-2 rounded-lg border border-stone-200 flex items-center justify-between gap-2 shadow-2xs"
                           >
                             <div className="min-w-0 flex-1">
-                              <h6 className="text-xs font-bold text-stone-900 truncate">{entry.item.name}</h6>
+                              <h6 className="text-xs font-bold text-stone-900 break-words leading-snug">{entry.item.name}</h6>
                               <div className="flex items-center gap-1 text-[11px] text-stone-500 mt-0.5">
                                 <span>Rate: ₹</span>
                                 <input
@@ -2078,7 +2083,7 @@ export default function SalesTracker({
               <div className="flex items-center gap-2">
                 <h3 className="text-sm sm:text-base font-bold text-stone-900">Order & Sales History</h3>
                 <span className="text-xs bg-stone-100 text-stone-600 px-2 py-0.5 rounded-full font-bold">
-                  {groupedTokenOrders.length} Token Orders • {filteredLogs.length} Items
+                  {groupedTokenOrders.length} Token Orders • {totalFilteredUnits} Items
                 </span>
               </div>
               <p className="text-[11px] text-stone-500">
@@ -2109,7 +2114,7 @@ export default function SalesTracker({
                   : 'text-stone-500 hover:text-stone-800'
               }`}
             >
-              <span>📋 Item-wise ({filteredLogs.length})</span>
+              <span>📋 Item-wise ({filteredLogs.length} rows)</span>
             </button>
           </div>
         </div>
@@ -2298,8 +2303,10 @@ export default function SalesTracker({
                     {/* Items List in this Token Order */}
                     <div>
                       <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-stone-400 mb-2">
-                        <span>Order Items ({order.totalUnits} items):</span>
-                        <span className="text-stone-400 font-medium lowercase">{order.items.length} items</span>
+                        <span>Order Items ({order.totalUnits} {order.totalUnits === 1 ? 'item' : 'items'}):</span>
+                        <span className="text-stone-400 font-medium lowercase">
+                          {order.items.length} {order.items.length === 1 ? 'variety' : 'varieties'}
+                        </span>
                       </div>
                       <div className="flex flex-wrap gap-2">
                         {order.items.map((it, idx) => (

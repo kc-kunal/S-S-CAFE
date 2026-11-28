@@ -10,7 +10,9 @@ import {
   Bot,
   Lock,
   Unlock,
-  User
+  User,
+  Menu,
+  X
 } from 'lucide-react';
 import BrandLogo from './BrandLogo';
 
@@ -18,6 +20,8 @@ export default function Navbar({
   currentCafe,
   currentUser,
   isDemoMode = false,
+  isSidebarOpen = false,
+  onToggleSidebar,
   onOpenAuthModal,
   onOpenCafeProfileModal,
   onOpenProfilePage,
@@ -102,8 +106,27 @@ export default function Navbar({
 
       <div className="w-full max-w-[1920px] mx-auto px-2.5 sm:px-4 lg:px-6 py-2.5 sm:py-3.5 lg:py-4 flex items-center justify-between gap-2">
 
-        {/* Brand Logo & Active Cafe Name */}
-        <div className="flex items-center space-x-2.5 sm:space-x-4 min-w-0">
+        {/* Brand Logo, Hamburger Toggle & Active Cafe Name */}
+        <div className="flex items-center space-x-2.5 sm:space-x-3.5 min-w-0">
+
+          {/* Hamburger Sidebar Toggle */}
+          {onToggleSidebar && (
+            <button
+              type="button"
+              onClick={onToggleSidebar}
+              aria-expanded={isSidebarOpen}
+              aria-label={isSidebarOpen ? 'Hide Navigation Menu' : 'Show Navigation Menu'}
+              className={`flex items-center gap-1.5 px-2.5 py-2 rounded-xl border text-xs font-bold transition-all duration-200 cursor-pointer shrink-0 active:scale-95 ${
+                isSidebarOpen
+                  ? 'bg-indigo-600 text-white border-indigo-500 shadow-md shadow-indigo-600/25'
+                  : 'bg-slate-800/90 hover:bg-slate-700 text-amber-300 border-slate-700 hover:border-amber-500/40'
+              }`}
+              title={isSidebarOpen ? 'Menu Sidebar Chhupayein (Full Space)' : 'Menu Sidebar Kholein'}
+            >
+              {isSidebarOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+              <span className="hidden sm:inline">{isSidebarOpen ? 'Hide' : 'Menu'}</span>
+            </button>
+          )}
 
           {/* Software Logo */}
           <div className="shrink-0">

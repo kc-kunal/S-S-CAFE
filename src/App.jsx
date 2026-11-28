@@ -94,10 +94,27 @@ import {
   restoreFriendRealData
 } from './utils/cloudSync';
 import AggregatorSettlementModal from './components/AggregatorSettlementModal';
-import { PieChart, ShoppingBag, PackageCheck, Coffee, CheckCircle2, Plus, Boxes, Receipt, UtensilsCrossed, Bike, Sparkles, Trash2, User } from 'lucide-react';
+import { PieChart, ShoppingBag, PackageCheck, Coffee, CheckCircle2, Plus, Boxes, Receipt, UtensilsCrossed, Bike, Sparkles, Trash2, User, Menu, X } from 'lucide-react';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('sales'); // 'sales', 'inventory', 'dashboard', 'procurement', 'menu'
+  const [isSidebarOpen, setIsSidebarOpen] = useState(() => {
+    try {
+      return localStorage.getItem('ss_sidebar_open_v1') === 'true';
+    } catch (e) {
+      return false;
+    }
+  });
+
+  const handleToggleSidebar = () => {
+    setIsSidebarOpen(prev => {
+      const next = !prev;
+      try {
+        localStorage.setItem('ss_sidebar_open_v1', String(next));
+      } catch (e) {}
+      return next;
+    });
+  };
 
   // Multi-Tenant Cafe & User Auth State
   const [currentUser, setCurrentUser] = useState(null);
@@ -1847,6 +1864,9 @@ export default function App() {
       return;
     }
     setActiveTab(tab);
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      setIsSidebarOpen(false);
+    }
   };
 
   // 🛡️ SUPER ADMIN HIDDEN PORTAL (/admin, #/admin)
@@ -1956,6 +1976,8 @@ export default function App() {
         currentCafe={currentCafe}
         currentUser={currentUser}
         isDemoMode={isDemoMode}
+        isSidebarOpen={isSidebarOpen}
+        onToggleSidebar={handleToggleSidebar}
         onOpenAuthModal={(tab = 'signup') => {
           setAuthModalTab(tab);
           setIsAuthModalOpen(true);
@@ -1970,15 +1992,30 @@ export default function App() {
         onPromptUnlockStaffMode={handlePromptUnlockStaffMode}
       />
 
-      {/* Main Container with Left Sidebar & Content (Bounded to max 1920px, centered with responsive gutters) */}
-      <div className="flex-1 w-full max-w-[1920px] mx-auto px-2 sm:px-4 lg:px-6 py-2.5 sm:py-3.5 flex flex-col md:flex-row gap-3 items-start">
+      {/* Main Container with Smooth Collapsible Sidebar & Content */}
+      <div className={`flex-1 w-full max-w-[1920px] mx-auto px-2 sm:px-4 lg:px-6 py-2.5 sm:py-3.5 flex flex-col md:flex-row items-start transition-all duration-300 ease-in-out ${isSidebarOpen ? 'gap-3' : 'gap-0'}`}>
 
-        {/* 🧭 LEFT SIDEBAR NAVIGATION */}
-        <aside className="w-full md:w-52 lg:w-56 xl:w-60 shrink-0 bg-white rounded-2xl border border-slate-200 p-2 sm:p-2.5 shadow-xs md:sticky md:top-20 lg:top-[5.25rem] md:max-h-[calc(100vh-5.5rem)] md:overflow-y-auto space-y-2 z-20 self-start scrollbar-none">
+        {/* 🧭 SMOOTH COLLAPSIBLE SIDEBAR NAVIGATION (Hamburger Toggle) */}
+        <aside
+          aria-hidden={!isSidebarOpen}
+          className={`shrink-0 bg-white rounded-2xl border border-slate-200 shadow-xs md:sticky md:top-20 lg:top-[5.25rem] md:max-h-[calc(100vh-5.5rem)] md:overflow-y-auto z-20 self-start scrollbar-none transition-all duration-300 ease-in-out ${
+            isSidebarOpen
+              ? 'w-full md:w-52 lg:w-56 xl:w-60 p-2 sm:p-2.5 space-y-2 opacity-100 translate-x-0 max-h-[500px]'
+              : 'w-full md:w-0 max-h-0 md:max-h-[calc(100vh-5.5rem)] p-0 border-0 opacity-0 -translate-x-4 overflow-hidden pointer-events-none shadow-none'
+          }`}
+        >
           
           <div className="hidden md:flex items-center justify-between px-2.5 py-1 text-slate-400 border-b border-slate-100 pb-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Navigation</span>
-            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700">POS Menu</span>
+            <button
+              type="button"
+              onClick={handleToggleSidebar}
+              className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 cursor-pointer flex items-center gap-1"
+              title="Sidebar Chhupayein"
+            >
+              <X className="w-3 h-3" />
+              <span>Hide</span>
+            </button>
           </div>
 
           {/* Navigation Items (Vertical on md+, Horizontal scroll on mobile) */}
