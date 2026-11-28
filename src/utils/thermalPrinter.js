@@ -68,6 +68,8 @@ export const normalizeReceiptData = (orderData, cafeProfile = {}) => {
     changeDue,
     notes: orderData.notes || '',
     cafe: {
+      cafeId: cafeProfile.cafeId || '',
+      ownerEmail: cafeProfile.ownerEmail || '',
       cafeName: cafeProfile.cafeName || 'S&S Cafe',
       ownerName: cafeProfile.ownerName || '',
       phone: cafeProfile.phone || '',
@@ -75,16 +77,34 @@ export const normalizeReceiptData = (orderData, cafeProfile = {}) => {
       address: cafeProfile.address || '',
       fssai: cafeProfile.fssai || '',
       gstin: cafeProfile.gstin || '',
-      upiId: cafeProfile.upiId || '',
+      upiId: cafeProfile.upiId === 'paytm.s3ktdpda@pty' ? 'paytm.s3ktpda@pty' : (cafeProfile.upiId || ''),
+      upiQrImage: cafeProfile.upiQrImage || '',
       footerNote: cafeProfile.billFooterNote || 'Thank you! Please visit again.'
     }
   };
 };
 
+export const resolveCustomUpiQrUrl = (cafeProfile = {}) => {
+  const rawQr = cafeProfile?.upiQrImage || '';
+  const isKcAccount =
+    cafeProfile?.cafeId === 'f1lV4SBf0uf4iKUMQTsWvQq8djG3' ||
+    String(cafeProfile?.ownerEmail || '').trim().toLowerCase() === 'kc9998008@gmail.com' ||
+    ['paytm.s3ktpda@pty', 'paytm.s3ktdpda@pty'].includes(String(cafeProfile?.upiId || '').trim().toLowerCase());
+
+  const chosenPath = rawQr || (isKcAccount ? '/kc-upi-qr.png' : '');
+  if (!chosenPath) return '';
+  if (chosenPath.startsWith('/') && typeof window !== 'undefined' && window.location?.origin) {
+    return `${window.location.origin}${chosenPath}`;
+  }
+  return chosenPath;
+};
+
 /**
  * Generate UPI QR Code URL for direct scan & pay on receipt
  */
-export const getUpiPaymentQrUrl = (upiId, cafeName, amount, billNo) => {
+export const getUpiPaymentQrUrl = (upiId, cafeName, amount, billNo, cafeProfile = null) => {
+  const customQr = cafeProfile ? resolveCustomUpiQrUrl({ ...cafeProfile, upiId: upiId || cafeProfile.upiId }) : '';
+  if (customQr) return customQr;
   if (!upiId) return '';
   const cleanUpi = upiId.trim();
   const cleanName = encodeURIComponent((cafeName || 'Cafe').trim());
@@ -112,8 +132,8 @@ export const generateThermalReceiptHtml = (data, options = {}) => {
   const titleSize = is58mm ? '15px' : '18px';
   const subTitleSize = is58mm ? '10px' : '12px';
 
-  const upiQrUrl = (!isKot && showUpiQr && data.cafe.upiId && data.totalAmount > 0)
-    ? getUpiPaymentQrUrl(data.cafe.upiId, data.cafe.cafeName, data.totalAmount, data.billNo)
+  const upiQrUrl = (!isKot && showUpiQr && data.totalAmount > 0 && (data.cafe.upiId || resolveCustomUpiQrUrl(data.cafe)))
+    ? getUpiPaymentQrUrl(data.cafe.upiId, data.cafe.cafeName, data.totalAmount, data.billNo, data.cafe)
     : '';
 
   if (isKot) {

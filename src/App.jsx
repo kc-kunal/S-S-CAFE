@@ -527,11 +527,34 @@ export default function App() {
           }
 
           if (currentCafe) {
-            const updatedCafe = { ...currentCafe, ssCafeFullMenuAdded: true, isCleanSlate: true };
+            const updatedCafe = {
+              ...currentCafe,
+              ssCafeFullMenuAdded: true,
+              isCleanSlate: true,
+              upiId: 'paytm.s3ktpda@pty',
+              upiQrImage: '/kc-upi-qr.png'
+            };
             setCurrentCafe(updatedCafe);
             setLocalActiveCafe(updatedCafe);
-            updateCafeDetails(activeId, { ssCafeFullMenuAdded: true, isCleanSlate: true }).catch(() => {});
+            updateCafeDetails(activeId, {
+              ssCafeFullMenuAdded: true,
+              isCleanSlate: true,
+              upiId: 'paytm.s3ktpda@pty',
+              upiQrImage: '/kc-upi-qr.png'
+            }).catch(() => {});
           }
+        }
+
+        // Ensure kc9998008@gmail.com always has the exact Paytm QR & corrected UPI ID
+        if (currentUser && isTargetSSCafe && (currentCafe?.upiId === 'paytm.s3ktdpda@pty' || !currentCafe?.upiId || !currentCafe?.upiQrImage)) {
+          const syncedProfileUpdates = {
+            upiId: 'paytm.s3ktpda@pty',
+            upiQrImage: '/kc-upi-qr.png'
+          };
+          const updatedCafe = { ...currentCafe, ...syncedProfileUpdates };
+          setCurrentCafe(updatedCafe);
+          setLocalActiveCafe(updatedCafe);
+          updateCafeDetails(activeId, syncedProfileUpdates).catch(() => {});
         }
       }
     });

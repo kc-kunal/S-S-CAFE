@@ -44,8 +44,8 @@ export default function ThermalBillModal({
   const data = normalizeReceiptData(orderData, cafeProfile || {});
   if (!data) return null;
 
-  const upiQrUrl = (slipType === 'bill' && showUpiQr && data.cafe.upiId && data.totalAmount > 0)
-    ? getUpiPaymentQrUrl(data.cafe.upiId, data.cafe.cafeName, data.totalAmount, data.billNo)
+  const upiQrUrl = (slipType === 'bill' && showUpiQr && data.totalAmount > 0 && (data.cafe.upiId || data.cafe.upiQrImage))
+    ? getUpiPaymentQrUrl(data.cafe.upiId, data.cafe.cafeName, data.totalAmount, data.billNo, data.cafe)
     : '';
 
   const handlePrint = async (customKot = null) => {

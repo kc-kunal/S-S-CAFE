@@ -500,6 +500,20 @@ export default function CafeProfilePage({
                   <p className="text-[11px] text-slate-400 mt-1">
                     Generates a dynamic scan-and-pay UPI QR code at the bottom of thermal customer bills.
                   </p>
+                  {(currentCafe?.upiQrImage || currentCafe?.cafeId === 'f1lV4SBf0uf4iKUMQTsWvQq8djG3' || ['paytm.s3ktpda@pty', 'paytm.s3ktdpda@pty'].includes(String(editUpiId || '').trim().toLowerCase())) && (
+                    <div className="mt-2 p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-3">
+                      <img
+                        src={currentCafe?.upiQrImage || '/kc-upi-qr.png'}
+                        alt="Active UPI QR"
+                        className="w-14 h-14 rounded-lg border border-emerald-200 bg-white p-0.5 object-contain shrink-0"
+                      />
+                      <div className="text-[11px] text-emerald-900">
+                        <div className="font-extrabold">Paytm Merchant QR Active</div>
+                        <div className="font-mono text-[10px] text-emerald-700">{editUpiId || 'paytm.s3ktpda@pty'}</div>
+                        <div className="text-[10px] text-emerald-700">Customer bills par yahi QR print/show hoga.</div>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div>
