@@ -9,7 +9,7 @@ import {
   onSnapshot
 } from 'firebase/firestore';
 import { getFirebaseDb, isFirebaseConfigured } from './firebase';
-import { getCurrentCafeId, saveStoredInventory, saveStoredProcurement } from './storage';
+import { getCurrentCafeId, isCleanSlateActive, saveStoredInventory, saveStoredProcurement } from './storage';
 
 // Production Firestore Collections
 export const COLLECTIONS = {
@@ -40,7 +40,7 @@ export const getScopedDocRef = (db, collectionKey, id, cafeId = getCurrentCafeId
   return doc(db, collectionKey, String(id));
 };
 
-// Helper to recursively strip undefined properties so Firestore WriteBatch/setDoc never crashes
+// Helper to recursively strip undefined properties and local-only sync flags before writing to Firestore
 export const sanitizeFirestoreData = (data) => {
   if (data === undefined) return null;
   if (data === null) return null;
@@ -53,11 +53,128 @@ export const sanitizeFirestoreData = (data) => {
   }
   const result = {};
   for (const [key, value] of Object.entries(data)) {
-    if (value !== undefined) {
+    if (value !== undefined && key !== '_syncPending') {
       result[key] = sanitizeFirestoreData(value);
     }
   }
   return result;
+};
+
+// Pending Delete Tracking (prevents cloud snapshots from resurrecting offline-deleted items)
+const getPendingDeletesKey = (cafeId, collectionName) =>
+  `ss_pending_deletes_v1_${cafeId || 'default'}_${collectionName}`;
+
+export const getPendingDeletes = (collectionName, cafeId = getCurrentCafeId()) => {
+  try {
+    const raw = localStorage.getItem(getPendingDeletesKey(cafeId, collectionName));
+    const parsed = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(parsed) ? parsed.map(String) : []);
+  } catch {
+    return new Set();
+  }
+};
+
+const savePendingDeletes = (collectionName, idSet, cafeId = getCurrentCafeId()) => {
+  try {
+    const key = getPendingDeletesKey(cafeId, collectionName);
+    if (idSet.size === 0) {
+      localStorage.removeItem(key);
+    } else {
+      localStorage.setItem(key, JSON.stringify(Array.from(idSet)));
+    }
+  } catch (e) {
+    console.warn('Error saving pending deletes:', e);
+  }
+};
+
+export const recordPendingDelete = (collectionName, id, cafeId = getCurrentCafeId()) => {
+  if (!id) return;
+  const set = getPendingDeletes(collectionName, cafeId);
+  set.add(String(id));
+  savePendingDeletes(collectionName, set, cafeId);
+};
+
+export const clearPendingDelete = (collectionName, id, cafeId = getCurrentCafeId()) => {
+  if (!id) return;
+  const set = getPendingDeletes(collectionName, cafeId);
+  if (set.delete(String(id))) {
+    savePendingDeletes(collectionName, set, cafeId);
+  }
+};
+
+/**
+ * Merge cloud documents with local items without losing unsynced local writes.
+ * - Cloud items whose ID is in pendingDeletes are excluded (and delete is retried).
+ * - Local items with `_syncPending` or missing `_lastSynced` (for real tenants) are preserved and auto-uploaded.
+ * - Previously synced local items missing from cloud are removed (reflecting deletes from other devices).
+ */
+export const mergeCloudAndLocal = (collectionName, cloudItems = [], localItems = [], cafeId = getCurrentCafeId(), onFlushed = null) => {
+  const pendingDeletes = getPendingDeletes(collectionName, cafeId);
+  const mergedMap = new Map();
+  const cloudIds = new Set();
+
+  if (Array.isArray(cloudItems)) {
+    cloudItems.forEach((item) => {
+      if (!item || !item.id) return;
+      const idStr = String(item.id);
+      if (pendingDeletes.has(idStr)) {
+        // Retry pending delete in background
+        deleteSingleDoc(collectionName, idStr, cafeId);
+        return;
+      }
+      cloudIds.add(idStr);
+      mergedMap.set(idStr, {
+        ...item,
+        _lastSynced: item._lastSynced || 'cloud',
+        _syncPending: false
+      });
+    });
+  }
+
+  // Clear pending deletes that are already gone from cloud
+  pendingDeletes.forEach((delId) => {
+    if (!cloudIds.has(delId)) {
+      clearPendingDelete(collectionName, delId, cafeId);
+    }
+  });
+
+  const isRealTenant = Boolean(cafeId && cafeId !== 'default');
+  const toUpload = [];
+
+  if (Array.isArray(localItems)) {
+    localItems.forEach((localItem) => {
+      if (!localItem || !localItem.id) return;
+      const idStr = String(localItem.id);
+      if (pendingDeletes.has(idStr)) return;
+
+      const isExplicitPending = Boolean(localItem._syncPending);
+      const isNeverSynced = !localItem._lastSynced;
+
+      if (isExplicitPending || (!cloudIds.has(idStr) && isNeverSynced)) {
+        // Preserve unsynced local item or local pending edit over cloud snapshot
+        mergedMap.set(idStr, localItem);
+        // Only auto-upload starter/untagged items for real tenants, or explicit pending edits for any tenant
+        if (isExplicitPending || (isRealTenant && isNeverSynced)) {
+          toUpload.push(localItem);
+        }
+      }
+    });
+  }
+
+  if (toUpload.length > 0 && isFirebaseConfigured()) {
+    syncCollectionItems(collectionName, toUpload, cafeId).then((ok) => {
+      if (ok && typeof onFlushed === 'function') {
+        const syncedAt = new Date().toISOString();
+        const uploadedIds = new Set(toUpload.map(i => String(i.id)));
+        onFlushed(uploadedIds, syncedAt);
+      }
+    });
+  }
+
+  return {
+    merged: Array.from(mergedMap.values()),
+    pendingUploadCount: toUpload.length
+  };
 };
 
 // Batch commit helper: Firestore allows max 500 ops per batch. We chunk by 400 safely.
@@ -89,6 +206,7 @@ const upsertSingleDoc = async (collectionName, item, cafeId = getCurrentCafeId()
   if (!db || !item) return false;
   try {
     const id = item.id || `item_${Date.now()}`;
+    clearPendingDelete(collectionName, id, cafeId);
     const docRef = getScopedDocRef(db, collectionName, id, cafeId);
     const cleanData = sanitizeFirestoreData({ ...item, id, _lastSynced: new Date().toISOString() });
     await setDoc(docRef, cleanData, { merge: true });
@@ -101,11 +219,14 @@ const upsertSingleDoc = async (collectionName, item, cafeId = getCurrentCafeId()
 
 // Generic single document delete
 const deleteSingleDoc = async (collectionName, id, cafeId = getCurrentCafeId()) => {
+  if (!id) return false;
+  recordPendingDelete(collectionName, id, cafeId);
   const db = getFirebaseDb();
-  if (!db || !id) return false;
+  if (!db) return false;
   try {
     const docRef = getScopedDocRef(db, collectionName, id, cafeId);
     await deleteDoc(docRef);
+    clearPendingDelete(collectionName, id, cafeId);
     return true;
   } catch (err) {
     console.error(`Error deleting doc in ${collectionName}:`, err);
@@ -218,22 +339,30 @@ export const fetchAllCloudData = async (cafeId = getCurrentCafeId()) => {
       getDocs(getScopedCollectionRef(db, COLLECTIONS.DINING_ORDERS, cafeId))
     ]);
 
+    const mapCloudSnap = (snap) =>
+      snap.docs.map(d => {
+        const data = d.data();
+        return { ...data, id: d.id, _lastSynced: data._lastSynced || 'cloud' };
+      });
+
     const result = {
-      menu: menuSnap.docs.map(d => ({ ...d.data(), id: d.id })),
-      inventory: invSnap.docs.map(d => ({ ...d.data(), id: d.id })),
-      sales: salesSnap.docs.map(d => ({ ...d.data(), id: d.id })),
-      procurement: procSnap.docs.map(d => ({ ...d.data(), id: d.id })),
-      expenses: expSnap.docs.map(d => ({ ...d.data(), id: d.id })),
-      wastage: wasteSnap.docs.map(d => ({ ...d.data(), id: d.id })),
-      diningOrders: diningSnap.docs.map(d => ({ ...d.data(), id: d.id }))
+      menu: mapCloudSnap(menuSnap),
+      inventory: mapCloudSnap(invSnap),
+      sales: mapCloudSnap(salesSnap),
+      procurement: mapCloudSnap(procSnap),
+      expenses: mapCloudSnap(expSnap),
+      wastage: mapCloudSnap(wasteSnap),
+      diningOrders: mapCloudSnap(diningSnap)
     };
 
-    // Auto-restore Friend's Real Inventory if tenant inventory is empty
-    if (!result.inventory || result.inventory.length === 0) {
+    // Only auto-restore sample friend inventory/procurement for 'default' demo mode when not clean-slate
+    const allowDefaultSampleFallback = cafeId === 'default' && !isCleanSlateActive(cafeId);
+
+    if (allowDefaultSampleFallback && (!result.inventory || result.inventory.length === 0)) {
       try {
         const rootInvSnap = await getDocs(collection(db, COLLECTIONS.INVENTORY));
         if (!rootInvSnap.empty) {
-          const rootInv = rootInvSnap.docs.map(d => ({ ...d.data(), id: d.id }));
+          const rootInv = mapCloudSnap(rootInvSnap);
           result.inventory = rootInv;
           syncCloudInventory(rootInv, cafeId);
         } else {
@@ -245,12 +374,11 @@ export const fetchAllCloudData = async (cafeId = getCurrentCafeId()) => {
       }
     }
 
-    // Auto-restore Friend's Real Procurement if tenant procurement is empty
-    if (!result.procurement || result.procurement.length === 0) {
+    if (allowDefaultSampleFallback && (!result.procurement || result.procurement.length === 0)) {
       try {
         const rootProcSnap = await getDocs(collection(db, COLLECTIONS.PROCUREMENT));
         if (!rootProcSnap.empty) {
-          const rootProc = rootProcSnap.docs.map(d => ({ ...d.data(), id: d.id }));
+          const rootProc = mapCloudSnap(rootProcSnap);
           result.procurement = rootProc;
           syncCloudProcurement(rootProc, cafeId);
         } else {
@@ -320,11 +448,16 @@ export const subscribeToCloudData = (callbacks = {}, cafeId = getCurrentCafeId()
   const unsubscribers = [];
 
   try {
+    const mapSnap = (snapshot) =>
+      snapshot.docs.map(d => {
+        const data = d.data();
+        return { ...data, id: d.id, _lastSynced: data._lastSynced || 'cloud' };
+      });
+
     // Menu Listener
     if (callbacks.onMenuUpdate) {
       const unsub = onSnapshot(getScopedCollectionRef(db, COLLECTIONS.MENU, cafeId), (snapshot) => {
-        const items = snapshot.docs.map(d => ({ ...d.data(), id: d.id }));
-        callbacks.onMenuUpdate(items);
+        callbacks.onMenuUpdate(mapSnap(snapshot));
       }, (err) => console.error('Menu real-time error:', err));
       unsubscribers.push(unsub);
     }
@@ -332,8 +465,7 @@ export const subscribeToCloudData = (callbacks = {}, cafeId = getCurrentCafeId()
     // Inventory Listener
     if (callbacks.onInventoryUpdate) {
       const unsub = onSnapshot(getScopedCollectionRef(db, COLLECTIONS.INVENTORY, cafeId), (snapshot) => {
-        const items = snapshot.docs.map(d => ({ ...d.data(), id: d.id }));
-        callbacks.onInventoryUpdate(items);
+        callbacks.onInventoryUpdate(mapSnap(snapshot));
       }, (err) => console.error('Inventory real-time error:', err));
       unsubscribers.push(unsub);
     }
@@ -341,7 +473,7 @@ export const subscribeToCloudData = (callbacks = {}, cafeId = getCurrentCafeId()
     // Sales Listener (sorted descending by timestamp/date)
     if (callbacks.onSalesUpdate) {
       const unsub = onSnapshot(getScopedCollectionRef(db, COLLECTIONS.SALES, cafeId), (snapshot) => {
-        const items = snapshot.docs.map(d => ({ ...d.data(), id: d.id }));
+        const items = mapSnap(snapshot);
         items.sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.id || '').localeCompare(a.id || ''));
         callbacks.onSalesUpdate(items);
       }, (err) => console.error('Sales real-time error:', err));
@@ -351,7 +483,7 @@ export const subscribeToCloudData = (callbacks = {}, cafeId = getCurrentCafeId()
     // Procurement Listener
     if (callbacks.onProcurementUpdate) {
       const unsub = onSnapshot(getScopedCollectionRef(db, COLLECTIONS.PROCUREMENT, cafeId), (snapshot) => {
-        const items = snapshot.docs.map(d => ({ ...d.data(), id: d.id }));
+        const items = mapSnap(snapshot);
         items.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
         callbacks.onProcurementUpdate(items);
       }, (err) => console.error('Procurement real-time error:', err));
@@ -361,7 +493,7 @@ export const subscribeToCloudData = (callbacks = {}, cafeId = getCurrentCafeId()
     // Expenses Listener
     if (callbacks.onExpensesUpdate) {
       const unsub = onSnapshot(getScopedCollectionRef(db, COLLECTIONS.EXPENSES, cafeId), (snapshot) => {
-        const items = snapshot.docs.map(d => ({ ...d.data(), id: d.id }));
+        const items = mapSnap(snapshot);
         items.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
         callbacks.onExpensesUpdate(items);
       }, (err) => console.error('Expenses real-time error:', err));
@@ -371,7 +503,7 @@ export const subscribeToCloudData = (callbacks = {}, cafeId = getCurrentCafeId()
     // Wastage Listener
     if (callbacks.onWastageUpdate) {
       const unsub = onSnapshot(getScopedCollectionRef(db, COLLECTIONS.WASTAGE, cafeId), (snapshot) => {
-        const items = snapshot.docs.map(d => ({ ...d.data(), id: d.id }));
+        const items = mapSnap(snapshot);
         items.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
         callbacks.onWastageUpdate(items);
       }, (err) => console.error('Wastage real-time error:', err));
@@ -381,7 +513,7 @@ export const subscribeToCloudData = (callbacks = {}, cafeId = getCurrentCafeId()
     // Dining Table Orders Real-Time Listener (Instant Kitchen / Counter Alerts)
     if (callbacks.onDiningOrdersUpdate) {
       const unsub = onSnapshot(getScopedCollectionRef(db, COLLECTIONS.DINING_ORDERS, cafeId), (snapshot) => {
-        const items = snapshot.docs.map(d => ({ ...d.data(), id: d.id }));
+        const items = mapSnap(snapshot);
         items.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
         callbacks.onDiningOrdersUpdate(items);
       }, (err) => console.error('Dining orders real-time error:', err));

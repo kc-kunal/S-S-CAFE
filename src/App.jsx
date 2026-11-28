@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Navbar from './components/Navbar';
 import FinancialDashboard from './components/FinancialDashboard';
 import SalesTracker from './components/SalesTracker';
@@ -60,6 +60,7 @@ import {
 } from './utils/storage';
 import { isFirebaseConfigured } from './utils/firebase';
 import {
+  COLLECTIONS,
   syncCloudMenu,
   syncCloudInventory,
   syncCloudSales,
@@ -68,6 +69,7 @@ import {
   syncCloudWastage,
   syncSingleMenuItem,
   syncSingleInventory,
+  syncSingleSale,
   syncSingleDiningOrder,
   deleteSingleDiningOrder,
   deleteSingleSale,
@@ -78,6 +80,7 @@ import {
   deleteSingleMenuItem,
   fetchAllCloudData,
   subscribeToCloudData,
+  mergeCloudAndLocal,
   wipeCloudTenantCollections,
   restoreFriendRealData
 } from './utils/cloudSync';
@@ -255,10 +258,72 @@ export default function App() {
   const [viewMode, setViewMode] = useState('cards');
 
   const [toast, setToast] = useState(null);
+  const lastSyncWarnRef = useRef(0);
 
   const showToast = (message) => {
     setToast(message);
     setTimeout(() => setToast(null), 3500);
+  };
+
+  const warnSyncFailure = (label) => {
+    const now = Date.now();
+    if (now - lastSyncWarnRef.current > 8000) {
+      lastSyncWarnRef.current = now;
+      showToast(`⚠️ Cloud sync failed (${label}) — saved locally, will retry automatically`);
+    }
+  };
+
+  const sortSalesDesc = (list) => [...list].sort((a, b) => {
+    const timeA = new Date(a.createdAt || `${a.date}T00:00:00`).getTime();
+    const timeB = new Date(b.createdAt || `${b.date}T00:00:00`).getTime();
+    return timeB - timeA;
+  });
+
+  const markItemsSynced = (setState, saveStored, activeId, syncedIds, ok, label) => {
+    if (!ok) {
+      warnSyncFailure(label);
+      return;
+    }
+    const syncedAt = new Date().toISOString();
+    setState(prev => {
+      const next = prev.map(item =>
+        syncedIds.has(String(item.id))
+          ? { ...item, _syncPending: false, _lastSynced: syncedAt }
+          : item
+      );
+      saveStored(next, activeId);
+      return next;
+    });
+  };
+
+  const applyCloudCollection = ({ colKey, cloudItems, getStored, saveStored, setState, activeId, sortFn }) => {
+    if (!Array.isArray(cloudItems)) return;
+    const localItems = getStored(activeId) || [];
+    const { merged } = mergeCloudAndLocal(colKey, cloudItems, localItems, activeId, (uploadedIds, syncedAt) => {
+      setState(prev => {
+        const next = prev.map(item =>
+          uploadedIds.has(String(item.id))
+            ? { ...item, _syncPending: false, _lastSynced: syncedAt }
+            : item
+        );
+        saveStored(next, activeId);
+        return next;
+      });
+    });
+    const finalItems = sortFn ? sortFn(merged) : merged;
+    setState(finalItems);
+    saveStored(finalItems, activeId);
+  };
+
+  const applyCloudSnapshot = (cloudData, activeId) => {
+    if (!cloudData) return;
+    applyCloudCollection({ colKey: COLLECTIONS.MENU, cloudItems: cloudData.menu, getStored: getStoredMenu, saveStored: saveStoredMenu, setState: setMenuItems, activeId });
+    applyCloudCollection({ colKey: COLLECTIONS.INVENTORY, cloudItems: cloudData.inventory, getStored: getStoredInventory, saveStored: saveStoredInventory, setState: setInventoryItems, activeId });
+    applyCloudCollection({ colKey: COLLECTIONS.SALES, cloudItems: cloudData.sales, getStored: getStoredSales, saveStored: saveStoredSales, setState: setSalesLogs, activeId, sortFn: sortSalesDesc });
+    applyCloudCollection({ colKey: COLLECTIONS.PROCUREMENT, cloudItems: cloudData.procurement, getStored: getStoredProcurement, saveStored: saveStoredProcurement, setState: setProcurementLogs, activeId });
+    applyCloudCollection({ colKey: COLLECTIONS.EXPENSES, cloudItems: cloudData.expenses, getStored: getStoredExpenses, saveStored: saveStoredExpenses, setState: setExpenses, activeId });
+    applyCloudCollection({ colKey: COLLECTIONS.WASTAGE, cloudItems: cloudData.wastage, getStored: getStoredWastage, saveStored: saveStoredWastage, setState: setWastageLogs, activeId });
+    applyCloudCollection({ colKey: COLLECTIONS.DINING_ORDERS, cloudItems: cloudData.diningOrders, getStored: getStoredDiningOrders, saveStored: saveStoredDiningOrders, setState: setDiningOrders, activeId });
   };
 
   // Helper to load and consolidate data for a specific cafe tenant
@@ -339,123 +404,57 @@ export default function App() {
     setIsCloudConnected(true);
     const activeId = currentCafe?.cafeId || 'default';
 
-    // Initial fetch from cloud for active cafe
+    // Initial fetch from cloud for active cafe (merge-safe: preserves unsynced local data)
     fetchAllCloudData(activeId).then((cloudData) => {
       if (cloudData) {
-        const cleanSlate = isCleanSlateActive(activeId);
-        const localMenu = getStoredMenu(activeId) || [];
-        const localInv = getStoredInventory(activeId) || [];
-
-        // 1. Menu: Cloud Firestore is the Single Source of Truth
-        if (cloudData.menu && Array.isArray(cloudData.menu) && cloudData.menu.length > 0) {
-          setMenuItems(cloudData.menu);
-          saveStoredMenu(cloudData.menu, activeId);
-        } else if (activeId === 'default' && !cleanSlate) {
-          const localMenu = getStoredMenu(activeId) || [];
-          setMenuItems(localMenu);
-        }
-
-        // 2. Inventory: Cloud Firestore is the Single Source of Truth
-        if (cloudData.inventory && Array.isArray(cloudData.inventory) && cloudData.inventory.length > 0) {
-          setInventoryItems(cloudData.inventory);
-          saveStoredInventory(cloudData.inventory, activeId);
-        } else if (activeId === 'default' && !cleanSlate) {
-          const localInv = getStoredInventory(activeId) || [];
-          setInventoryItems(localInv);
-        }
-
-        // 3. Sales: Cloud Firestore is the Single Source of Truth
-        if (cloudData.sales && Array.isArray(cloudData.sales) && cloudData.sales.length > 0) {
-          const sorted = [...cloudData.sales].sort((a, b) => {
-            const timeA = new Date(a.createdAt || `${a.date}T00:00:00`).getTime();
-            const timeB = new Date(b.createdAt || `${b.date}T00:00:00`).getTime();
-            return timeB - timeA;
-          });
-          setSalesLogs(sorted);
-          saveStoredSales(sorted, activeId);
-        } else if (activeId === 'default' && !cleanSlate) {
-          const localSales = getStoredSales(activeId) || [];
-          setSalesLogs(localSales);
-        }
-
-        if (cloudData.procurement && Array.isArray(cloudData.procurement)) {
-          setProcurementLogs(cloudData.procurement);
-          saveStoredProcurement(cloudData.procurement, activeId);
-        }
-        if (cloudData.expenses && Array.isArray(cloudData.expenses)) {
-          setExpenses(cloudData.expenses);
-          saveStoredExpenses(cloudData.expenses, activeId);
-        }
-        if (cloudData.wastage && Array.isArray(cloudData.wastage)) {
-          setWastageLogs(cloudData.wastage);
-          saveStoredWastage(cloudData.wastage, activeId);
-        }
-        if (cloudData.diningOrders && Array.isArray(cloudData.diningOrders)) {
-          setDiningOrders(cloudData.diningOrders);
-          saveStoredDiningOrders(cloudData.diningOrders, activeId);
-        }
+        applyCloudSnapshot(cloudData, activeId);
       }
     });
 
-    // Realtime subscription across devices for this active cafe
+    // Realtime subscription across devices for this active cafe (merge-safe)
     const unsubscribe = subscribeToCloudData({
       onMenuUpdate: (newMenu) => {
-        if (Array.isArray(newMenu)) {
-          setMenuItems(newMenu);
-          saveStoredMenu(newMenu, activeId);
-        }
+        applyCloudCollection({ colKey: COLLECTIONS.MENU, cloudItems: newMenu, getStored: getStoredMenu, saveStored: saveStoredMenu, setState: setMenuItems, activeId });
       },
       onInventoryUpdate: (newInv) => {
-        if (Array.isArray(newInv)) {
-          setInventoryItems(newInv);
-          saveStoredInventory(newInv, activeId);
-        }
+        applyCloudCollection({ colKey: COLLECTIONS.INVENTORY, cloudItems: newInv, getStored: getStoredInventory, saveStored: saveStoredInventory, setState: setInventoryItems, activeId });
       },
       onSalesUpdate: (newSales) => {
-        if (Array.isArray(newSales)) {
-          const sorted = [...newSales].sort((a, b) => {
-            const timeA = new Date(a.createdAt || `${a.date}T00:00:00`).getTime();
-            const timeB = new Date(b.createdAt || `${b.date}T00:00:00`).getTime();
-            return timeB - timeA;
-          });
-          setSalesLogs(sorted);
-          saveStoredSales(sorted, activeId);
-        }
+        applyCloudCollection({ colKey: COLLECTIONS.SALES, cloudItems: newSales, getStored: getStoredSales, saveStored: saveStoredSales, setState: setSalesLogs, activeId, sortFn: sortSalesDesc });
       },
       onProcurementUpdate: (newProc) => {
-        if (Array.isArray(newProc)) {
-          setProcurementLogs(newProc);
-          saveStoredProcurement(newProc, activeId);
-        }
+        applyCloudCollection({ colKey: COLLECTIONS.PROCUREMENT, cloudItems: newProc, getStored: getStoredProcurement, saveStored: saveStoredProcurement, setState: setProcurementLogs, activeId });
       },
       onExpensesUpdate: (newExp) => {
-        if (Array.isArray(newExp)) {
-          setExpenses(newExp);
-          saveStoredExpenses(newExp, activeId);
-        }
+        applyCloudCollection({ colKey: COLLECTIONS.EXPENSES, cloudItems: newExp, getStored: getStoredExpenses, saveStored: saveStoredExpenses, setState: setExpenses, activeId });
       },
       onWastageUpdate: (newWaste) => {
-        if (Array.isArray(newWaste)) {
-          setWastageLogs(newWaste);
-          saveStoredWastage(newWaste, activeId);
-        }
+        applyCloudCollection({ colKey: COLLECTIONS.WASTAGE, cloudItems: newWaste, getStored: getStoredWastage, saveStored: saveStoredWastage, setState: setWastageLogs, activeId });
       },
       onDiningOrdersUpdate: (newOrders) => {
         if (Array.isArray(newOrders)) {
+          const localOrders = getStoredDiningOrders(activeId) || [];
+          const { merged } = mergeCloudAndLocal(COLLECTIONS.DINING_ORDERS, newOrders, localOrders, activeId, (uploadedIds, syncedAt) => {
+            setDiningOrders(prev => {
+              const next = prev.map(o => uploadedIds.has(String(o.id)) ? { ...o, _syncPending: false, _lastSynced: syncedAt } : o);
+              saveStoredDiningOrders(next, activeId);
+              return next;
+            });
+          });
           setDiningOrders(prevOrders => {
             const prevIds = new Set(prevOrders.map(o => o.id));
-            const hasNewIncoming = newOrders.some(o => !prevIds.has(o.id) && o.status === 'pending');
+            const hasNewIncoming = merged.some(o => !prevIds.has(o.id) && o.status === 'pending');
             if (hasNewIncoming) {
-              const newest = newOrders.find(o => !prevIds.has(o.id) && o.status === 'pending') || newOrders.find(o => !prevIds.has(o.id));
+              const newest = merged.find(o => !prevIds.has(o.id) && o.status === 'pending') || merged.find(o => !prevIds.has(o.id));
               playOrderChime({
                 tableNumber: newest?.tableNumber || '',
                 totalAmount: newest?.totalAmount || ''
               });
               showToast(`🔔 Naya Dine-In Order: Table #${newest ? newest.tableNumber : ''} (₹${newest ? newest.totalAmount : ''})`);
             }
-            return newOrders;
+            return merged;
           });
-          saveStoredDiningOrders(newOrders, activeId);
+          saveStoredDiningOrders(merged, activeId);
         }
       }
     }, activeId);
@@ -465,7 +464,7 @@ export default function App() {
     };
   }, [isCloudConnected, currentCafe?.cafeId]);
 
-  // 3. Multi-Device Auto-Sync on Tab Focus & Mobile Unlock (Khulte hi refresh!)
+  // 3. Multi-Device Auto-Sync on Tab Focus & Mobile Unlock (Khulte hi refresh, merge-safe!)
   useEffect(() => {
     const handleMultiDeviceRefresh = () => {
       if (document.visibilityState === 'visible') {
@@ -473,39 +472,7 @@ export default function App() {
         if (isFirebaseConfigured() && activeId) {
           fetchAllCloudData(activeId).then((cloudData) => {
             if (cloudData) {
-              if (Array.isArray(cloudData.menu)) {
-                setMenuItems(cloudData.menu);
-                saveStoredMenu(cloudData.menu, activeId);
-              }
-              if (Array.isArray(cloudData.inventory)) {
-                setInventoryItems(cloudData.inventory);
-                saveStoredInventory(cloudData.inventory, activeId);
-              }
-              if (Array.isArray(cloudData.sales)) {
-                const sorted = [...cloudData.sales].sort((a, b) => {
-                  const timeA = new Date(a.createdAt || `${a.date}T00:00:00`).getTime();
-                  const timeB = new Date(b.createdAt || `${b.date}T00:00:00`).getTime();
-                  return timeB - timeA;
-                });
-                setSalesLogs(sorted);
-                saveStoredSales(sorted, activeId);
-              }
-              if (Array.isArray(cloudData.procurement)) {
-                setProcurementLogs(cloudData.procurement);
-                saveStoredProcurement(cloudData.procurement, activeId);
-              }
-              if (Array.isArray(cloudData.expenses)) {
-                setExpenses(cloudData.expenses);
-                saveStoredExpenses(cloudData.expenses, activeId);
-              }
-              if (Array.isArray(cloudData.wastage)) {
-                setWastageLogs(cloudData.wastage);
-                saveStoredWastage(cloudData.wastage, activeId);
-              }
-              if (Array.isArray(cloudData.diningOrders)) {
-                setDiningOrders(cloudData.diningOrders);
-                saveStoredDiningOrders(cloudData.diningOrders, activeId);
-              }
+              applyCloudSnapshot(cloudData, activeId);
             }
           });
         }
@@ -522,11 +489,24 @@ export default function App() {
 
 
   // Save State (LocalStorage + Cloud Firestore) scoped to active cafe
-  const updateMenu = (newItems) => {
+  const syncCollectionUpdate = (newItems, setState, saveStored, syncCloudFn, label) => {
     const activeId = currentCafe?.cafeId || 'default';
-    setMenuItems(newItems);
-    saveStoredMenu(newItems, activeId);
-    if (isFirebaseConfigured()) syncCloudMenu(newItems, activeId);
+    const tagged = newItems.map(item =>
+      item._lastSynced ? item : { ...item, _syncPending: true }
+    );
+    setState(tagged);
+    saveStored(tagged, activeId);
+    if (isFirebaseConfigured() && tagged.length > 0) {
+      const toSync = tagged.filter(i => i._syncPending || !i._lastSynced);
+      const syncTarget = toSync.length > 0 ? toSync : tagged;
+      syncCloudFn(syncTarget, activeId).then((ok) => {
+        markItemsSynced(setState, saveStored, activeId, new Set(syncTarget.map(i => String(i.id))), ok, label);
+      });
+    }
+  };
+
+  const updateMenu = (newItems) => {
+    syncCollectionUpdate(newItems, setMenuItems, saveStoredMenu, syncCloudMenu, 'menu');
   };
 
   const handleImportScannedMenuItems = (scannedList, mode) => {
@@ -545,35 +525,21 @@ export default function App() {
     updateMenu(updatedMenu);
   };
   const updateSales = (newSales) => {
-    const activeId = currentCafe?.cafeId || 'default';
-    setSalesLogs(newSales);
-    saveStoredSales(newSales, activeId);
-    if (isFirebaseConfigured()) syncCloudSales(newSales, activeId);
+    syncCollectionUpdate(newSales, setSalesLogs, saveStoredSales, syncCloudSales, 'sales');
   };
   const updateProcurement = (newProc) => {
-    const activeId = currentCafe?.cafeId || 'default';
-    setProcurementLogs(newProc);
-    saveStoredProcurement(newProc, activeId);
-    if (isFirebaseConfigured()) syncCloudProcurement(newProc, activeId);
+    syncCollectionUpdate(newProc, setProcurementLogs, saveStoredProcurement, syncCloudProcurement, 'procurement');
   };
   const updateInventory = (newInv) => {
     const activeId = currentCafe?.cafeId || 'default';
-    setInventoryItems(newInv);
-    saveStoredInventory(newInv, activeId);
-    if (isFirebaseConfigured()) syncCloudInventory(newInv, activeId);
+    syncCollectionUpdate(newInv, setInventoryItems, saveStoredInventory, syncCloudInventory, 'inventory');
     triggerAutomaticStockAlerts(newInv);
   };
   const updateExpenses = (newExp) => {
-    const activeId = currentCafe?.cafeId || 'default';
-    setExpenses(newExp);
-    saveStoredExpenses(newExp, activeId);
-    if (isFirebaseConfigured()) syncCloudExpenses(newExp, activeId);
+    syncCollectionUpdate(newExp, setExpenses, saveStoredExpenses, syncCloudExpenses, 'expenses');
   };
   const updateWastage = (newWaste) => {
-    const activeId = currentCafe?.cafeId || 'default';
-    setWastageLogs(newWaste);
-    saveStoredWastage(newWaste, activeId);
-    if (isFirebaseConfigured()) syncCloudWastage(newWaste, activeId);
+    syncCollectionUpdate(newWaste, setWastageLogs, saveStoredWastage, syncCloudWastage, 'wastage');
   };
 
   // 💸 Expenses & Overhead Handlers
@@ -584,7 +550,8 @@ export default function App() {
   };
 
   const handleUpdateExpense = (updatedExp) => {
-    const updated = expenses.map(e => e.id === updatedExp.id ? updatedExp : e);
+    const pendingExp = { ...updatedExp, _syncPending: true };
+    const updated = expenses.map(e => e.id === pendingExp.id ? pendingExp : e);
     updateExpenses(updated);
     showToast(`Updated expense: "${updatedExp.title}"`);
   };
@@ -809,7 +776,8 @@ export default function App() {
         return {
           ...item,
           currentStock: newStock,
-          lastUpdated: new Date().toISOString().split('T')[0]
+          lastUpdated: new Date().toISOString().split('T')[0],
+          _syncPending: true
         };
       }
       return item;
@@ -840,7 +808,8 @@ export default function App() {
           return {
             ...item,
             currentStock: newStock,
-            lastUpdated: new Date().toISOString().split('T')[0]
+            lastUpdated: new Date().toISOString().split('T')[0],
+            _syncPending: true
           };
         }
         return item;
@@ -878,9 +847,17 @@ export default function App() {
       }
     }
 
-    // Commit Sale
-    const updatedSales = [newSale, ...salesLogs];
-    updateSales(updatedSales);
+    // Commit Sale (granular single-doc sync + local pending safeguard)
+    const activeId = currentCafe?.cafeId || 'default';
+    const pendingSale = { ...newSale, _syncPending: true };
+    const updatedSales = [pendingSale, ...salesLogs];
+    setSalesLogs(updatedSales);
+    saveStoredSales(updatedSales, activeId);
+    if (isFirebaseConfigured()) {
+      syncSingleSale(pendingSale, activeId).then((ok) => {
+        markItemsSynced(setSalesLogs, saveStoredSales, activeId, new Set([String(pendingSale.id)]), ok, 'order');
+      });
+    }
 
     // Deduct raw materials from inventory based on recipe with unit conversion (Allowing negative stock)
     if (targetMenuItem && Array.isArray(targetMenuItem.recipe) && targetMenuItem.recipe.length > 0) {
@@ -901,7 +878,8 @@ export default function App() {
           return {
             ...invItem,
             currentStock: newStock,
-            lastUpdated: new Date().toISOString().split('T')[0]
+            lastUpdated: new Date().toISOString().split('T')[0],
+            _syncPending: true
           };
         }
         return invItem;
@@ -924,7 +902,8 @@ export default function App() {
             return {
               ...inv,
               currentStock: newStock,
-              lastUpdated: new Date().toISOString().split('T')[0]
+              lastUpdated: new Date().toISOString().split('T')[0],
+              _syncPending: true
             };
           }
           return inv;
@@ -944,8 +923,9 @@ export default function App() {
 
     let currentSales = [...salesLogs];
     let currentInv = [...inventoryItems];
+    const pendingBatch = salesList.map(s => ({ ...s, _syncPending: true }));
 
-    salesList.forEach(newSale => {
+    pendingBatch.forEach(newSale => {
       currentSales = [newSale, ...currentSales];
       const targetMenuItem = menuItems.find(m => m.id === newSale.itemId || m.name === newSale.itemName);
       const qty = Number(newSale.quantitySold) || 1;
@@ -966,7 +946,8 @@ export default function App() {
             return {
               ...invItem,
               currentStock: newStock,
-              lastUpdated: new Date().toISOString().split('T')[0]
+              lastUpdated: new Date().toISOString().split('T')[0],
+              _syncPending: true
             };
           }
           return invItem;
@@ -982,7 +963,8 @@ export default function App() {
               return {
                 ...inv,
                 currentStock: newStock,
-                lastUpdated: new Date().toISOString().split('T')[0]
+                lastUpdated: new Date().toISOString().split('T')[0],
+                _syncPending: true
               };
             }
             return inv;
@@ -1011,7 +993,8 @@ export default function App() {
         currentInv[bagIndex] = {
           ...currentInv[bagIndex],
           currentStock: Math.round((Number(currentInv[bagIndex].currentStock) - 1) * 100) / 100,
-          lastUpdated: new Date().toISOString().split('T')[0]
+          lastUpdated: new Date().toISOString().split('T')[0],
+          _syncPending: true
         };
         packagingDeducted.push(`1x ${currentInv[bagIndex].materialName}`);
       }
@@ -1087,31 +1070,48 @@ export default function App() {
           currentInv[matchedPackagingIndex] = {
             ...currentInv[matchedPackagingIndex],
             currentStock: Math.round((Number(currentInv[matchedPackagingIndex].currentStock) - qty) * 100) / 100,
-            lastUpdated: new Date().toISOString().split('T')[0]
+            lastUpdated: new Date().toISOString().split('T')[0],
+            _syncPending: true
           };
           packagingDeducted.push(`${qty}x ${currentInv[matchedPackagingIndex].materialName}`);
         }
       }
     });
 
-    updateSales(currentSales);
+    const activeId = currentCafe?.cafeId || 'default';
+    setSalesLogs(currentSales);
+    saveStoredSales(currentSales, activeId);
+    if (isFirebaseConfigured()) {
+      syncCloudSales(pendingBatch, activeId).then((ok) => {
+        markItemsSynced(setSalesLogs, saveStoredSales, activeId, new Set(pendingBatch.map(s => String(s.id))), ok, 'order');
+      });
+    }
     updateInventory(currentInv);
 
     const totalRev = salesList.reduce((s, x) => s + (Number(x.totalRevenue) || 0), 0);
     const orderRef = salesList[0]?.platformOrderId || '';
     const platform = salesList[0]?.paymentMethod || 'Online';
     const packMsg = packagingDeducted.length > 0 ? ` • Packaging: ${packagingDeducted.join(', ')}` : '';
-    showToast(`⚡ ${platform} Order ${orderRef ? `${orderRef} ` : ''}Punched! (${salesList.length} items • ₹${totalRev})${packMsg}`);
+    const totalUnitsPunched = salesList.reduce((s, x) => s + (Number(x.quantitySold) || 1), 0);
+    showToast(`⚡ ${platform} Order ${orderRef ? `${orderRef} ` : ''}Punched! (${totalUnitsPunched} items • ₹${totalRev})${packMsg}`);
     return true;
   };
 
 
   const handleUpdateSale = (updatedSale) => {
+    const activeId = currentCafe?.cafeId || 'default';
     const oldSale = salesLogs.find(s => s.id === updatedSale.id);
     const diff = oldSale ? (Number(oldSale.quantitySold) - Number(updatedSale.quantitySold)) : 0;
 
-    const updatedSales = salesLogs.map(s => s.id === updatedSale.id ? updatedSale : s);
-    updateSales(updatedSales);
+    const pendingSale = { ...updatedSale, _syncPending: true };
+    const updatedSales = salesLogs.map(s => s.id === pendingSale.id ? pendingSale : s);
+    setSalesLogs(updatedSales);
+    saveStoredSales(updatedSales, activeId);
+    if (isFirebaseConfigured()) {
+      syncSingleSale(pendingSale, activeId).then((ok) => {
+        markItemsSynced(setSalesLogs, saveStoredSales, activeId, new Set([String(pendingSale.id)]), ok, 'sale update');
+      });
+    }
 
     // If sale quantity changed (diff !== 0), adjust recipe ingredients in inventory
     if (diff !== 0) {
@@ -1131,7 +1131,8 @@ export default function App() {
             return {
               ...invItem,
               currentStock: newStock,
-              lastUpdated: new Date().toISOString().split('T')[0]
+              lastUpdated: new Date().toISOString().split('T')[0],
+              _syncPending: true
             };
           }
           return invItem;
@@ -1144,10 +1145,11 @@ export default function App() {
   };
 
   const handleDeleteSale = (id) => {
+    const activeId = currentCafe?.cafeId || 'default';
     const saleToDelete = salesLogs.find(s => s.id === id);
     const updatedSales = salesLogs.filter(s => s.id !== id);
-    updateSales(updatedSales);
-    const activeId = currentCafe?.cafeId || 'default';
+    setSalesLogs(updatedSales);
+    saveStoredSales(updatedSales, activeId);
     if (isFirebaseConfigured()) deleteSingleSale(id, activeId);
 
     // Restore all recipe ingredients for the deleted sale
@@ -1168,7 +1170,8 @@ export default function App() {
             return {
               ...invItem,
               currentStock: newStock,
-              lastUpdated: new Date().toISOString().split('T')[0]
+              lastUpdated: new Date().toISOString().split('T')[0],
+              _syncPending: true
             };
           }
           return invItem;
@@ -1203,7 +1206,8 @@ export default function App() {
         currentStock: newStock,
         unitCost: roundedCostPerInvUnit > 0 ? roundedCostPerInvUnit : matchedItem.unitCost,
         lastUpdated: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
+        updatedAt: new Date().toISOString(),
+        _syncPending: true
       };
       // Place recently replenished item right at the top
       updatedInv = [updatedItem, ...inventoryItems.filter(i => i.id !== matchedItem.id)];
@@ -1259,7 +1263,8 @@ export default function App() {
               ...inv,
               currentStock: newStock,
               lastUpdated: new Date().toISOString(),
-              updatedAt: new Date().toISOString()
+              updatedAt: new Date().toISOString(),
+              _syncPending: true
             };
           }
           return inv;
@@ -1309,12 +1314,12 @@ export default function App() {
           curRecipe.push(ingObj);
         }
         menuModified = true;
-        return { ...m, recipe: curRecipe };
+        return { ...m, recipe: curRecipe, _syncPending: true };
       } else if (matchIdx >= 0 && recipeLinkInfo.syncUnchecked) {
         // If explicitly unchecked during edit, remove from that menu item's recipe
         curRecipe.splice(matchIdx, 1);
         menuModified = true;
-        return { ...m, recipe: curRecipe };
+        return { ...m, recipe: curRecipe, _syncPending: true };
       }
       return m;
     });
@@ -1334,7 +1339,8 @@ export default function App() {
     const enrichedItem = {
       ...itemToSave,
       lastUpdated: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
+      updatedAt: new Date().toISOString(),
+      _syncPending: true
     };
     let updated;
     if (exists) {
@@ -1371,7 +1377,8 @@ export default function App() {
       ...target,
       currentStock: newStock,
       lastUpdated: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
+      updatedAt: new Date().toISOString(),
+      _syncPending: true
     };
     const updated = [updatedItem, ...inventoryItems.filter(i => i.id !== id)];
     updateInventory(updated);
@@ -1402,7 +1409,8 @@ export default function App() {
       unit: itemToSave.unit || 'Piece',
       imageUrl: itemToSave.imageUrl || '',
       isAvailable: itemToSave.isAvailable !== false,
-      recipe: Array.isArray(itemToSave.recipe) ? itemToSave.recipe : []
+      recipe: Array.isArray(itemToSave.recipe) ? itemToSave.recipe : [],
+      _syncPending: true
     };
 
     let newMenu;
@@ -1501,7 +1509,7 @@ export default function App() {
     const updated = menuItems.map(i => {
       if (i.id === id) {
         const next = !i.isAvailable;
-        targetItem = { ...i, isAvailable: next };
+        targetItem = { ...i, isAvailable: next, _syncPending: true };
         showToast(`"${i.name}" marked as ${next ? 'Available' : 'Disabled'}`);
         return targetItem;
       }
@@ -1515,13 +1523,16 @@ export default function App() {
 
   // 🛎️ Dine-In Order Handlers
   const handleCustomerPlaceOrder = async (newOrder) => {
-    const updated = [newOrder, ...diningOrders];
-    setDiningOrders(updated);
-    saveStoredDiningOrders(updated);
-
     const activeId = currentCafe?.cafeId || 'default';
+    const pendingOrder = { ...newOrder, _syncPending: true };
+    const updated = [pendingOrder, ...diningOrders];
+    setDiningOrders(updated);
+    saveStoredDiningOrders(updated, activeId);
+
     if (isFirebaseConfigured()) {
-      syncSingleDiningOrder(newOrder, activeId);
+      syncSingleDiningOrder(pendingOrder, activeId).then((ok) => {
+        markItemsSynced(setDiningOrders, saveStoredDiningOrders, activeId, new Set([String(pendingOrder.id)]), ok, 'dining order');
+      });
     }
 
     // Silent instant Telegram Bot Notification to Cafe Owner
@@ -1536,14 +1547,16 @@ export default function App() {
   };
 
   const handleUpdateDiningOrderStatus = (orderId, newStatus) => {
-    const updated = diningOrders.map(o => o.id === orderId ? { ...o, status: newStatus } : o);
+    const activeId = currentCafe?.cafeId || 'default';
+    const updated = diningOrders.map(o => o.id === orderId ? { ...o, status: newStatus, _syncPending: true } : o);
     setDiningOrders(updated);
-    saveStoredDiningOrders(updated);
+    saveStoredDiningOrders(updated, activeId);
 
     const target = updated.find(o => o.id === orderId);
-    const activeId = currentCafe?.cafeId || 'default';
     if (target && isFirebaseConfigured()) {
-      syncSingleDiningOrder(target, activeId);
+      syncSingleDiningOrder(target, activeId).then((ok) => {
+        markItemsSynced(setDiningOrders, saveStoredDiningOrders, activeId, new Set([String(target.id)]), ok, 'dining status');
+      });
     }
 
     showToast(`Table #${target ? target.tableNumber : ''} Order: ${newStatus.toUpperCase()}`);
@@ -1576,10 +1589,10 @@ export default function App() {
   };
 
   const handleDeleteDiningOrder = (orderId) => {
+    const activeId = currentCafe?.cafeId || 'default';
     const updated = diningOrders.filter(o => o.id !== orderId);
     setDiningOrders(updated);
-    saveStoredDiningOrders(updated);
-    const activeId = currentCafe?.cafeId || 'default';
+    saveStoredDiningOrders(updated, activeId);
     if (isFirebaseConfigured()) {
       deleteSingleDiningOrder(orderId, activeId);
     }
