@@ -246,7 +246,7 @@ export default function InventoryTracker({
       currentStock: '0',
       unitCost: '0',
       reorderLevel: cat === 'Packaging' ? '20' : '5',
-      packagingChannel: 'online',
+      packagingChannel: 'both',
       linkedItemIds: [],
       recipeQuantity: defRecipe.qty,
       recipeUnit: defRecipe.unit,

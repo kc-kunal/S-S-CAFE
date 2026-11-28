@@ -822,10 +822,205 @@ export default function App() {
     showToast('Wastage record deleted & raw material stock restored');
   };
 
-  // ⚡ Sales Handlers with Automatic Recipe Raw Material Deduction & Negative Stock Allowance
+  // Shared inventory deduction engine for both single and batch sales (recipes + packaging)
+  const applyInventoryDeductionForSales = (salesList, startingInv) => {
+    let currentInv = [...startingInv];
+    const deductedSummary = [];
+    const packagingDeducted = [];
+
+    const isOnlineOrDelivery = salesList.some(s => {
+      const pm = (s.paymentMethod || '').toLowerCase();
+      return pm === 'swiggy' || pm === 'zomato' || Number(s.packagingCharge) > 0;
+    });
+
+    const isDineInTableOrder = salesList.some(s =>
+      /^table\s*#/i.test(String(s.platformOrderId || '').trim())
+    );
+
+    const todayStr = new Date().toISOString().split('T')[0];
+
+    // 1. Deduct all recipe ingredients (or direct name match) for every sold item
+    const recipeDeductedPerSale = new Map();
+    salesList.forEach((sale, saleIdx) => {
+      const targetMenuItem = menuItems.find(m =>
+        m.id === sale.itemId ||
+        m.name === sale.itemName ||
+        (m.name && sale.itemName && m.name.toLowerCase().trim() === sale.itemName.toLowerCase().trim())
+      );
+      const qty = Number(sale.quantitySold) || 1;
+      const deductedIdsForSale = new Set();
+
+      if (targetMenuItem && Array.isArray(targetMenuItem.recipe) && targetMenuItem.recipe.length > 0) {
+        targetMenuItem.recipe.forEach(r => {
+          const matchedInvIdx = currentInv.findIndex(invItem =>
+            Boolean(
+              findMatchingInventoryItem(r.ingredientId, [invItem]) ||
+              findMatchingInventoryItem(r.name, [invItem])
+            )
+          );
+          if (matchedInvIdx !== -1) {
+            const invItem = currentInv[matchedInvIdx];
+            const recipeNeeded = (Number(r.quantity) || 0) * qty;
+            const deductAmount = convertQuantity(recipeNeeded, r.unit || invItem.unit, invItem.unit);
+            const newStock = Math.round((Number(invItem.currentStock) - deductAmount) * 100) / 100;
+            currentInv[matchedInvIdx] = {
+              ...invItem,
+              currentStock: newStock,
+              lastUpdated: todayStr,
+              updatedAt: new Date().toISOString(),
+              _syncPending: true
+            };
+            deductedIdsForSale.add(String(invItem.id));
+            deductedSummary.push(`${deductAmount} ${invItem.unit} ${invItem.materialName}`);
+          }
+        });
+      } else if (targetMenuItem) {
+        const directIndex = currentInv.findIndex(
+          i => i.materialName && i.materialName.toLowerCase().trim() === targetMenuItem.name.toLowerCase().trim()
+        );
+        if (directIndex !== -1) {
+          const inv = currentInv[directIndex];
+          const newStock = Math.round((Number(inv.currentStock) - qty) * 100) / 100;
+          currentInv[directIndex] = {
+            ...inv,
+            currentStock: newStock,
+            lastUpdated: todayStr,
+            updatedAt: new Date().toISOString(),
+            _syncPending: true
+          };
+          deductedIdsForSale.add(String(inv.id));
+          deductedSummary.push(`${qty} ${inv.unit} ${inv.materialName}`);
+        }
+      }
+
+      recipeDeductedPerSale.set(saleIdx, { targetMenuItem, deductedIdsForSale });
+    });
+
+    // 2. Carry Bag deduction for Online / Delivery orders
+    if (isOnlineOrDelivery) {
+      const bagIndex = currentInv.findIndex(i =>
+        i.category === 'Packaging' &&
+        (i.packagingChannel === 'online' || i.packagingChannel === 'both' || !i.packagingChannel) &&
+        (i.materialName.toLowerCase().includes('carry bag') ||
+         i.materialName.toLowerCase().includes('paper bag') ||
+         i.materialName.toLowerCase().includes('parcel bag'))
+      );
+      if (bagIndex !== -1) {
+        currentInv[bagIndex] = {
+          ...currentInv[bagIndex],
+          currentStock: Math.round((Number(currentInv[bagIndex].currentStock) - 1) * 100) / 100,
+          lastUpdated: todayStr,
+          updatedAt: new Date().toISOString(),
+          _syncPending: true
+        };
+        packagingDeducted.push(`1x ${currentInv[bagIndex].materialName}`);
+      }
+    }
+
+    // 3. Item-specific Packaging Auto-Deduction (Explicit linkedItemIds + Smart Category Fallback)
+    salesList.forEach((sale, saleIdx) => {
+      const { targetMenuItem, deductedIdsForSale } = recipeDeductedPerSale.get(saleIdx) || {
+        targetMenuItem: null,
+        deductedIdsForSale: new Set()
+      };
+      const qty = Number(sale.quantitySold) || 1;
+      const itemId = targetMenuItem?.id || sale.itemId;
+      const itemName = (sale.itemName || targetMenuItem?.name || '').toLowerCase();
+      const catLower = ((sale.category || '') + ' ' + (targetMenuItem?.category || '')).toLowerCase();
+
+      const isChannelAllowed = (inv) => {
+        const channel = inv.packagingChannel || (
+          inv.materialName.toLowerCase().includes('box') ? 'online'
+            : inv.materialName.toLowerCase().includes('plate') ? 'dinein'
+            : 'both'
+        );
+        if (channel === 'both') return true;
+        if (isDineInTableOrder) return channel === 'dinein';
+        if (isOnlineOrDelivery) return channel === 'online';
+        // Counter POS (Cash / UPI / Khata) serves both takeaway boxes and counter plates
+        return channel === 'online' || channel === 'dinein';
+      };
+
+      // A. PRIORITY 1: Deduct ALL packaging items explicitly linked to this menu item (skipping any already deducted via recipe)
+      const explicitIndices = [];
+      currentInv.forEach((inv, idx) => {
+        if (inv.category !== 'Packaging') return;
+        if (deductedIdsForSale.has(String(inv.id))) return;
+        if (!isChannelAllowed(inv)) return;
+        if (Array.isArray(inv.linkedItemIds) && inv.linkedItemIds.length > 0) {
+          const isLinked =
+            inv.linkedItemIds.includes(itemId) ||
+            (targetMenuItem && inv.linkedItemIds.includes(targetMenuItem.id)) ||
+            inv.linkedItemIds.includes(sale.itemName);
+          if (isLinked) explicitIndices.push(idx);
+        }
+      });
+
+      if (explicitIndices.length > 0) {
+        explicitIndices.forEach(idx => {
+          currentInv[idx] = {
+            ...currentInv[idx],
+            currentStock: Math.round((Number(currentInv[idx].currentStock) - qty) * 100) / 100,
+            lastUpdated: todayStr,
+            updatedAt: new Date().toISOString(),
+            _syncPending: true
+          };
+          packagingDeducted.push(`${qty}x ${currentInv[idx].materialName}`);
+        });
+        return;
+      }
+
+      // If recipe already deducted a packaging item (box/cup/plate/glass), don't run generic fallback
+      const hasPackagingInRecipe = targetMenuItem && Array.isArray(targetMenuItem.recipe) &&
+        targetMenuItem.recipe.some(r => {
+          const nameLower = (r.name || '').toLowerCase();
+          return nameLower.includes('box') || nameLower.includes('cup') || nameLower.includes('plate') || nameLower.includes('glass');
+        });
+      if (hasPackagingInRecipe) return;
+
+      // B. PRIORITY 2: Smart Auto-Matching by Category / Item Name
+      let fallbackIdx = -1;
+      if (!isDineInTableOrder && (catLower.includes('pizza') || itemName.includes('pizza'))) {
+        fallbackIdx = currentInv.findIndex(i =>
+          i.category === 'Packaging' && i.materialName.toLowerCase().includes('pizza') && !deductedIdsForSale.has(String(i.id))
+        );
+      } else if (isOnlineOrDelivery && (catLower.includes('burger') || itemName.includes('burger'))) {
+        fallbackIdx = currentInv.findIndex(i =>
+          i.category === 'Packaging' && i.materialName.toLowerCase().includes('burger') && !deductedIdsForSale.has(String(i.id))
+        );
+      } else if (catLower.includes('coffee') || catLower.includes('shake') || itemName.includes('shake') || itemName.includes('coffee') || itemName.includes('mojito') || itemName.includes('drink')) {
+        fallbackIdx = currentInv.findIndex(i =>
+          i.category === 'Packaging' && (i.materialName.toLowerCase().includes('cup') || i.materialName.toLowerCase().includes('glass')) && !deductedIdsForSale.has(String(i.id))
+        );
+      } else if (!isOnlineOrDelivery) {
+        fallbackIdx = currentInv.findIndex(i =>
+          i.category === 'Packaging' && i.materialName.toLowerCase().includes('plate') && !deductedIdsForSale.has(String(i.id))
+        );
+      }
+
+      if (fallbackIdx !== -1) {
+        currentInv[fallbackIdx] = {
+          ...currentInv[fallbackIdx],
+          currentStock: Math.round((Number(currentInv[fallbackIdx].currentStock) - qty) * 100) / 100,
+          lastUpdated: todayStr,
+          updatedAt: new Date().toISOString(),
+          _syncPending: true
+        };
+        packagingDeducted.push(`${qty}x ${currentInv[fallbackIdx].materialName}`);
+      }
+    });
+
+    return { updatedInv: currentInv, deductedSummary, packagingDeducted };
+  };
+
+  // ⚡ Sales Handlers with Automatic Recipe Raw Material & Packaging Deduction
   // (Billing NEVER blocks: if ingredients run out, stock goes negative and adjusts automatically on purchase!)
   const handleAddSale = (newSale) => {
-    const targetMenuItem = menuItems.find(m => m.id === newSale.itemId || m.name === newSale.itemName);
+    const targetMenuItem = menuItems.find(m =>
+      m.id === newSale.itemId ||
+      m.name === newSale.itemName ||
+      (m.name && newSale.itemName && m.name.toLowerCase().trim() === newSale.itemName.toLowerCase().trim())
+    );
     const qty = Number(newSale.quantitySold) || 1;
 
     // Check if item is explicitly disabled by owner
@@ -841,7 +1036,6 @@ export default function App() {
         const missingList = stockStatus.missing && stockStatus.missing.length > 0
           ? stockStatus.missing.map(m => m.name).join(', ')
           : 'Raw Material 0 stock';
-        // Non-blocking toast info: billing proceeds and stock adjusts into negative!
         console.warn(`⚡ Negative Inventory Sale: "${newSale.itemName}" punched (${missingList}).`);
       }
     }
@@ -858,224 +1052,28 @@ export default function App() {
       });
     }
 
-    // Deduct raw materials from inventory based on recipe with unit conversion (Allowing negative stock)
-    if (targetMenuItem && Array.isArray(targetMenuItem.recipe) && targetMenuItem.recipe.length > 0) {
-      let deductedInfo = [];
-      const updatedInv = inventoryItems.map(invItem => {
-        const recipeMatch = targetMenuItem.recipe.find(r => {
-          const matched = findMatchingInventoryItem(r.ingredientId, [invItem]) ||
-            findMatchingInventoryItem(r.name, [invItem]);
-          return Boolean(matched);
-        });
-
-        if (recipeMatch) {
-          const recipeNeeded = (Number(recipeMatch.quantity) || 0) * qty;
-          const deductAmount = convertQuantity(recipeNeeded, recipeMatch.unit, invItem.unit);
-          // Allow stock to go negative so billing never stops!
-          const newStock = Math.round((Number(invItem.currentStock) - deductAmount) * 100) / 100;
-          deductedInfo.push(`${deductAmount} ${invItem.unit} ${invItem.materialName}`);
-          return {
-            ...invItem,
-            currentStock: newStock,
-            lastUpdated: new Date().toISOString().split('T')[0],
-            _syncPending: true
-          };
-        }
-        return invItem;
-      });
-
+    const { updatedInv, deductedSummary, packagingDeducted } = applyInventoryDeductionForSales([pendingSale], inventoryItems);
+    if (deductedSummary.length > 0 || packagingDeducted.length > 0) {
       updateInventory(updatedInv);
-      if (deductedInfo.length > 0) {
-        showToast(`⚡ Sale: ${qty}x ${newSale.itemName} • Raw Material Deducted: ${deductedInfo.join(', ')}`);
-        return true;
-      }
-    } else if (targetMenuItem) {
-      // Direct raw material deduction if matching item exists
-      const directIndex = inventoryItems.findIndex(
-        i => i.materialName.toLowerCase() === targetMenuItem.name.toLowerCase()
-      );
-      if (directIndex !== -1) {
-        const updatedInv = inventoryItems.map((inv, idx) => {
-          if (idx === directIndex) {
-            const newStock = Math.round((Number(inv.currentStock) - qty) * 100) / 100;
-            return {
-              ...inv,
-              currentStock: newStock,
-              lastUpdated: new Date().toISOString().split('T')[0],
-              _syncPending: true
-            };
-          }
-          return inv;
-        });
-        updateInventory(updatedInv);
-      }
+      const packMsg = packagingDeducted.length > 0 ? ` • Packaging: ${packagingDeducted.join(', ')}` : '';
+      const rawMsg = deductedSummary.length > 0 ? ` • Deducted: ${deductedSummary.join(', ')}` : '';
+      showToast(`⚡ Sale: ${qty}x ${newSale.itemName}${rawMsg}${packMsg}`);
+      return true;
     }
 
     showToast(`Logged sale: ${qty}x ${newSale.itemName} (₹${newSale.totalRevenue})`);
     return true;
   };
 
-  // ⚡ High-Speed Batch Sales Handler (For multi-item Swiggy/Zomato orders & rush hour punching)
+  // ⚡ High-Speed Batch Sales Handler (For multi-item Counter, Dine-In & Swiggy/Zomato orders)
   // Billing NEVER blocks on stock shortfall: negative stock tracks ingredient deficit!
   const handleAddBatchSales = (salesList) => {
     if (!salesList || salesList.length === 0) return true;
 
-    let currentSales = [...salesLogs];
-    let currentInv = [...inventoryItems];
     const pendingBatch = salesList.map(s => ({ ...s, _syncPending: true }));
+    const currentSales = [...pendingBatch, ...salesLogs];
 
-    pendingBatch.forEach(newSale => {
-      currentSales = [newSale, ...currentSales];
-      const targetMenuItem = menuItems.find(m => m.id === newSale.itemId || m.name === newSale.itemName);
-      const qty = Number(newSale.quantitySold) || 1;
-
-      if (targetMenuItem && Array.isArray(targetMenuItem.recipe) && targetMenuItem.recipe.length > 0) {
-        currentInv = currentInv.map(invItem => {
-          const recipeMatch = targetMenuItem.recipe.find(r => {
-            const matched = findMatchingInventoryItem(r.ingredientId, [invItem]) ||
-              findMatchingInventoryItem(r.name, [invItem]);
-            return Boolean(matched);
-          });
-
-          if (recipeMatch) {
-            const recipeNeeded = (Number(recipeMatch.quantity) || 0) * qty;
-            const deductAmount = convertQuantity(recipeNeeded, recipeMatch.unit, invItem.unit);
-            // Stock can go negative freely
-            const newStock = Math.round((Number(invItem.currentStock) - deductAmount) * 100) / 100;
-            return {
-              ...invItem,
-              currentStock: newStock,
-              lastUpdated: new Date().toISOString().split('T')[0],
-              _syncPending: true
-            };
-          }
-          return invItem;
-        });
-      } else if (targetMenuItem) {
-        const directIndex = currentInv.findIndex(
-          i => i.materialName.toLowerCase() === targetMenuItem.name.toLowerCase()
-        );
-        if (directIndex !== -1) {
-          currentInv = currentInv.map((inv, idx) => {
-            if (idx === directIndex) {
-              const newStock = Math.round((Number(inv.currentStock) - qty) * 100) / 100;
-              return {
-                ...inv,
-                currentStock: newStock,
-                lastUpdated: new Date().toISOString().split('T')[0],
-                _syncPending: true
-              };
-            }
-            return inv;
-          });
-        }
-      }
-    });
-
-    // 📦 SMART PACKAGING & DISPOSABLE MATERIAL AUTO-DEDUCTION ENGINE
-    let packagingDeducted = [];
-    const isOnlineOrDelivery = salesList.some(s => {
-      const pm = (s.paymentMethod || '').toLowerCase();
-      return pm === 'swiggy' || pm === 'zomato' || Number(s.packagingCharge) > 0;
-    });
-
-    // 1. If Online / Delivery, deduct 1x Carry Bag for the whole order
-    if (isOnlineOrDelivery) {
-      const bagIndex = currentInv.findIndex(i =>
-        i.category === 'Packaging' &&
-        (i.packagingChannel === 'online' || !i.packagingChannel) &&
-        (i.materialName.toLowerCase().includes('carry bag') ||
-         i.materialName.toLowerCase().includes('paper bag') ||
-         i.materialName.toLowerCase().includes('parcel bag'))
-      );
-      if (bagIndex !== -1) {
-        currentInv[bagIndex] = {
-          ...currentInv[bagIndex],
-          currentStock: Math.round((Number(currentInv[bagIndex].currentStock) - 1) * 100) / 100,
-          lastUpdated: new Date().toISOString().split('T')[0],
-          _syncPending: true
-        };
-        packagingDeducted.push(`1x ${currentInv[bagIndex].materialName}`);
-      }
-    }
-
-    // 2. Deduct item-specific packaging (Boxes for Online, Paper Plates for Dine-In, Glasses/Cups for Both)
-    salesList.forEach(sale => {
-      const targetItem = menuItems.find(m => m.id === sale.itemId || m.name === sale.itemName);
-      const qty = Number(sale.quantitySold) || 1;
-      const itemId = targetItem?.id || sale.itemId;
-      const itemName = (sale.itemName || targetItem?.name || '').toLowerCase();
-      const catLower = ((sale.category || '') + ' ' + (targetItem?.category || '')).toLowerCase();
-
-      // Check if targetItem's recipe already contains packaging to avoid double deduction
-      const hasPackagingInRecipe = targetItem && Array.isArray(targetItem.recipe) &&
-        targetItem.recipe.some(r => {
-          const nameLower = (r.name || '').toLowerCase();
-          return nameLower.includes('box') || nameLower.includes('cup') || nameLower.includes('plate') || nameLower.includes('glass');
-        });
-
-      if (!hasPackagingInRecipe) {
-        let matchedPackagingIndex = -1;
-
-        // A. PRIORITY 1: Explicit mapping from Stock (user selected this item in packaging's linkedItemIds!)
-        matchedPackagingIndex = currentInv.findIndex(inv => {
-          if (inv.category !== 'Packaging') return false;
-          // Channel match
-          const channel = inv.packagingChannel || (inv.materialName.toLowerCase().includes('box') ? 'online' : inv.materialName.toLowerCase().includes('plate') ? 'dinein' : 'both');
-          const isChannelValid = channel === 'both' || (isOnlineOrDelivery ? channel === 'online' : channel === 'dinein');
-          if (!isChannelValid) return false;
-
-          // Item match
-          if (Array.isArray(inv.linkedItemIds) && inv.linkedItemIds.length > 0) {
-            return inv.linkedItemIds.includes(itemId) || (targetItem && inv.linkedItemIds.includes(targetItem.id)) || inv.linkedItemIds.includes(sale.itemName);
-          }
-          return false;
-        });
-
-        // B. PRIORITY 2: Smart Auto-Matching by Category / Size (Zero Setup Fallback)
-        if (matchedPackagingIndex === -1) {
-          if (isOnlineOrDelivery) {
-            // Online: Pizza Box, Burger Box, Cup with Lid
-            if (catLower.includes('pizza') || itemName.includes('pizza')) {
-              matchedPackagingIndex = currentInv.findIndex(i =>
-                i.category === 'Packaging' && i.materialName.toLowerCase().includes('pizza')
-              );
-            } else if (catLower.includes('burger') || itemName.includes('burger')) {
-              matchedPackagingIndex = currentInv.findIndex(i =>
-                i.category === 'Packaging' && i.materialName.toLowerCase().includes('burger')
-              );
-            } else if (catLower.includes('coffee') || catLower.includes('shake') || itemName.includes('shake') || itemName.includes('coffee') || itemName.includes('mojito') || itemName.includes('drink')) {
-              matchedPackagingIndex = currentInv.findIndex(i =>
-                i.category === 'Packaging' && (i.materialName.toLowerCase().includes('cup') || i.materialName.toLowerCase().includes('glass'))
-              );
-            }
-          } else {
-            // Dine-In / Counter: Paper Plate for food, Cup/Glass for drinks!
-            if (catLower.includes('coffee') || catLower.includes('shake') || itemName.includes('shake') || itemName.includes('coffee') || itemName.includes('mojito') || itemName.includes('drink')) {
-              matchedPackagingIndex = currentInv.findIndex(i =>
-                i.category === 'Packaging' && (i.materialName.toLowerCase().includes('cup') || i.materialName.toLowerCase().includes('glass'))
-              );
-            } else {
-              // Food item in Dine-In -> Paper Plate
-              matchedPackagingIndex = currentInv.findIndex(i =>
-                i.category === 'Packaging' && i.materialName.toLowerCase().includes('plate')
-              );
-            }
-          }
-        }
-
-        // Apply deduction if found (allowing negative stock)
-        if (matchedPackagingIndex !== -1) {
-          currentInv[matchedPackagingIndex] = {
-            ...currentInv[matchedPackagingIndex],
-            currentStock: Math.round((Number(currentInv[matchedPackagingIndex].currentStock) - qty) * 100) / 100,
-            lastUpdated: new Date().toISOString().split('T')[0],
-            _syncPending: true
-          };
-          packagingDeducted.push(`${qty}x ${currentInv[matchedPackagingIndex].materialName}`);
-        }
-      }
-    });
+    const { updatedInv, packagingDeducted } = applyInventoryDeductionForSales(pendingBatch, inventoryItems);
 
     const activeId = currentCafe?.cafeId || 'default';
     setSalesLogs(currentSales);
@@ -1085,7 +1083,7 @@ export default function App() {
         markItemsSynced(setSalesLogs, saveStoredSales, activeId, new Set(pendingBatch.map(s => String(s.id))), ok, 'order');
       });
     }
-    updateInventory(currentInv);
+    updateInventory(updatedInv);
 
     const totalRev = salesList.reduce((s, x) => s + (Number(x.totalRevenue) || 0), 0);
     const orderRef = salesList[0]?.platformOrderId || '';
