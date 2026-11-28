@@ -1401,25 +1401,37 @@ export default function App() {
     showToast(`Deleted "${item ? item.materialName : 'Item'}" from inventory`);
   };
 
-  const handleAdjustStock = (id, delta) => {
+  const handleAdjustStock = (id, delta, options = {}) => {
     const target = inventoryItems.find(i => i.id === id);
-    if (!target) return;
+    if (!target || !delta) return;
 
     if (delta > 0) {
-      const procEntry = buildQuickProcurementEntry(target, delta, 'Quick Adjust (+Stock)');
+      const rate = options.ratePerUnit !== undefined ? (Number(options.ratePerUnit) || 0) : (Number(target.unitCost) || 0);
+      const shouldLogPurchase = options.recordAsPurchase !== false;
+      const procEntry = shouldLogPurchase
+        ? buildQuickProcurementEntry(
+            { ...target, unitCost: rate },
+            delta,
+            options.note?.trim() || 'Quick Stock Add'
+          )
+        : null;
       const updatedItem = {
-        ...addStockBatchFIFO(target, delta, Number(target.unitCost) || 0, { procurementId: procEntry.id }),
+        ...addStockBatchFIFO(target, delta, rate, { procurementId: procEntry?.id }),
         _syncPending: true
       };
       const updated = [updatedItem, ...inventoryItems.filter(i => i.id !== id)];
       updateInventory(updated);
-      updateProcurement([procEntry, ...procurementLogs]);
-      showToast(`+${delta} ${target.unit} added to "${target.materialName}" & Purchase History!`);
+      if (procEntry) {
+        updateProcurement([procEntry, ...procurementLogs]);
+        showToast(`+${delta} ${target.unit} added to "${target.materialName}" & Purchase History!`);
+      } else {
+        showToast(`+${delta} ${target.unit} added to "${target.materialName}"!`);
+      }
     } else {
       const { updatedItem } = deductStockFIFO(target, Math.abs(delta));
       const updated = [{ ...updatedItem, _syncPending: true }, ...inventoryItems.filter(i => i.id !== id)];
       updateInventory(updated);
-      showToast(`Stock balance adjusted (${delta})`);
+      showToast(`Stock adjusted (${delta} ${target.unit}) for "${target.materialName}"`);
     }
   };
 

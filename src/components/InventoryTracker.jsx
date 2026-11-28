@@ -215,6 +215,71 @@ export default function InventoryTracker({
   const [showPurchaseSuggestions, setShowPurchaseSuggestions] = useState(false);
   const purchaseSuggestRef = useRef(null);
 
+  // Flexible Custom Stock Adjust Modal State (replaces rigid -1/+1/+5)
+  const [adjustingItem, setAdjustingItem] = useState(null);
+  const [adjustForm, setAdjustForm] = useState({
+    mode: 'add', // 'add' | 'reduce'
+    quantity: '',
+    unit: 'Kg',
+    ratePerUnit: '',
+    recordAsPurchase: true,
+    note: ''
+  });
+
+  const openAdjustModal = (item) => {
+    setAdjustingItem(item);
+    const rate = Number(item.latestRate ?? item.unitCost) || 0;
+    setAdjustForm({
+      mode: 'add',
+      quantity: '',
+      unit: item.unit || 'Piece',
+      ratePerUnit: rate > 0 ? String(Math.round(rate * 10000) / 10000) : '',
+      recordAsPurchase: true,
+      note: ''
+    });
+  };
+
+  const handleAdjustUnitChange = (newUnit) => {
+    const oldUnit = adjustForm.unit;
+    const oldRate = Number(adjustForm.ratePerUnit);
+    let nextRate = adjustForm.ratePerUnit;
+    if (oldRate > 0 && oldUnit && newUnit && oldUnit !== newUnit) {
+      const oldPerOneNew = convertQuantity(1, newUnit, oldUnit);
+      if (oldPerOneNew > 0) {
+        nextRate = String(Math.round(oldRate * oldPerOneNew * 10000) / 10000);
+      }
+    }
+    setAdjustForm(prev => ({ ...prev, unit: newUnit, ratePerUnit: nextRate }));
+  };
+
+  const adjustConvertedDelta = useMemo(() => {
+    if (!adjustingItem) return 0;
+    const q = Number(adjustForm.quantity);
+    if (!q || q <= 0) return 0;
+    const converted = convertQuantity(q, adjustForm.unit, adjustingItem.unit);
+    const rounded = Math.round(converted * 100) / 100;
+    return adjustForm.mode === 'reduce' ? -rounded : rounded;
+  }, [adjustingItem, adjustForm.quantity, adjustForm.unit, adjustForm.mode]);
+
+  const handleAdjustSubmit = (e) => {
+    e.preventDefault();
+    if (!adjustingItem || !adjustConvertedDelta) return;
+    const rawQty = Number(adjustForm.quantity) || 0;
+    const rateInput = Number(adjustForm.ratePerUnit);
+    // Convert entered rate per `adjustForm.unit` to rate per `adjustingItem.unit`
+    let ratePerInvUnit = Number(adjustingItem.unitCost) || 0;
+    if (adjustForm.mode === 'add' && !isNaN(rateInput) && adjustForm.ratePerUnit !== '' && rawQty > 0) {
+      const convertedQty = Math.abs(adjustConvertedDelta);
+      ratePerInvUnit = convertedQty > 0 ? Math.round(((rawQty * rateInput) / convertedQty) * 10000) / 10000 : rateInput;
+    }
+    onAdjustStock(adjustingItem.id, adjustConvertedDelta, {
+      recordAsPurchase: adjustForm.recordAsPurchase,
+      ratePerUnit: ratePerInvUnit,
+      note: adjustForm.note
+    });
+    setAdjustingItem(null);
+  };
+
   useEffect(() => {
     const handleClickOutside = (e) => {
       if (purchaseSuggestRef.current && !purchaseSuggestRef.current.contains(e.target)) {
@@ -654,6 +719,30 @@ export default function InventoryTracker({
       ...prev,
       totalCost: val,
       ratePerUnit: (tc > 0 && q > 0) ? String(Math.round((tc / q) * 10000) / 10000) : prev.ratePerUnit
+    }));
+  };
+
+  const handlePurchaseUnitChange = (newUnit) => {
+    const oldUnit = purchaseForm.unit;
+    const oldRate = Number(purchaseForm.ratePerUnit);
+    let nextRate = purchaseForm.ratePerUnit;
+    let nextTotal = purchaseForm.totalCost;
+    if (oldRate > 0 && oldUnit && newUnit && oldUnit !== newUnit) {
+      const oldUnitsPerNewUnit = convertQuantity(1, newUnit, oldUnit);
+      if (oldUnitsPerNewUnit > 0) {
+        const convertedRate = Math.round(oldRate * oldUnitsPerNewUnit * 10000) / 10000;
+        nextRate = String(convertedRate);
+        const q = Number(purchaseForm.quantity);
+        if (q > 0) {
+          nextTotal = (Math.round(q * convertedRate * 100) / 100).toFixed(2);
+        }
+      }
+    }
+    setPurchaseForm(prev => ({
+      ...prev,
+      unit: newUnit,
+      ratePerUnit: nextRate,
+      totalCost: nextTotal
     }));
   };
 
@@ -1174,34 +1263,16 @@ export default function InventoryTracker({
                             )}
                           </td>
 
-                          {/* Quick Adjust */}
+                          {/* Flexible Custom Stock Adjust */}
                           <td className="py-2.5 px-3 text-center">
-                            <div className="flex items-center justify-center space-x-1">
-                              <button
-                                type="button"
-                                onClick={() => onAdjustStock(item.id, -1)}
-                                className="w-6 h-6 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 font-bold flex items-center justify-center border border-stone-300 cursor-pointer active:scale-95"
-                                title="Decrease (-1)"
-                              >
-                                -1
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onAdjustStock(item.id, 1)}
-                                className="w-6 h-6 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 font-bold flex items-center justify-center border border-stone-300 cursor-pointer active:scale-95"
-                                title="Increase (+1)"
-                              >
-                                +1
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onAdjustStock(item.id, 5)}
-                                className="px-1.5 h-6 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 font-bold text-[10px] border border-stone-300 cursor-pointer active:scale-95"
-                                title="Add +5"
-                              >
-                                +5
-                              </button>
-                            </div>
+                            <button
+                              type="button"
+                              onClick={() => openAdjustModal(item)}
+                              className="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-amber-100 text-stone-800 hover:text-amber-950 font-extrabold text-[11px] border border-stone-300 hover:border-amber-300 cursor-pointer active:scale-95 transition-all"
+                              title="Apni marzi se koi bhi quantity & unit (+ Add ya - Minus) adjust karein"
+                            >
+                              ± Adjust Stock
+                            </button>
                           </td>
 
                           {/* Actions: + Stock In, Edit, Delete */}
@@ -1359,11 +1430,13 @@ export default function InventoryTracker({
                           )}
                         </div>
 
-                        <div className="flex items-center gap-1">
-                          <button type="button" onClick={() => onAdjustStock(item.id, -1)} className="w-6 h-6 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 font-bold flex items-center justify-center border border-stone-300 cursor-pointer text-xs">-1</button>
-                          <button type="button" onClick={() => onAdjustStock(item.id, 1)} className="w-6 h-6 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 font-bold flex items-center justify-center border border-stone-300 cursor-pointer text-xs">+1</button>
-                          <button type="button" onClick={() => onAdjustStock(item.id, 5)} className="px-1.5 h-6 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 font-bold text-[10px] border border-stone-300 cursor-pointer">+5</button>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => openAdjustModal(item)}
+                          className="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-amber-100 text-stone-800 font-extrabold text-[11px] border border-stone-300 cursor-pointer"
+                        >
+                          ± Adjust Stock
+                        </button>
                       </div>
                     </div>
                   );
@@ -2164,7 +2237,7 @@ export default function InventoryTracker({
                   <label className="block text-[11px] font-extrabold text-stone-700 uppercase mb-1">Purchase Unit *</label>
                   <select
                     value={purchaseForm.unit}
-                    onChange={(e) => setPurchaseForm({ ...purchaseForm, unit: e.target.value })}
+                    onChange={(e) => handlePurchaseUnitChange(e.target.value)}
                     className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs font-bold bg-stone-50"
                   >
                     {UNITS.map(u => <option key={u} value={u}>{u}</option>)}
@@ -2259,6 +2332,155 @@ export default function InventoryTracker({
                 >
                   <PackageCheck className="w-4 h-4 text-emerald-400" />
                   <span>Add Stock & Save Bill</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* FLEXIBLE CUSTOM STOCK ADJUST MODAL (ANY QTY & UNIT) */}
+      {adjustingItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/70 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-stone-200 w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-150 my-auto">
+            <div className="bg-stone-950 text-white px-5 py-3.5 flex items-center justify-between border-b border-stone-800">
+              <div>
+                <h3 className="text-sm font-black text-amber-300">Adjust Stock: {adjustingItem.materialName}</h3>
+                <p className="text-[10px] text-stone-400">
+                  Current Stock: <strong className="text-white">{formatStockQuantity(adjustingItem).primary}</strong> {formatStockQuantity(adjustingItem).secondary || ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAdjustingItem(null)}
+                className="text-stone-400 hover:text-white text-base font-bold w-7 h-7 flex items-center justify-center rounded-xl hover:bg-stone-800 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleAdjustSubmit} className="p-4 sm:p-5 space-y-3.5">
+              {/* Mode Toggle */}
+              <div className="grid grid-cols-2 gap-2 bg-stone-100 p-1 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => setAdjustForm(prev => ({ ...prev, mode: 'add' }))}
+                  className={`py-2 rounded-lg text-xs font-extrabold cursor-pointer transition-all ${
+                    adjustForm.mode === 'add' ? 'bg-emerald-600 text-white shadow-xs' : 'text-stone-600 hover:text-stone-900'
+                  }`}
+                >
+                  ➕ Add Stock
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAdjustForm(prev => ({ ...prev, mode: 'reduce' }))}
+                  className={`py-2 rounded-lg text-xs font-extrabold cursor-pointer transition-all ${
+                    adjustForm.mode === 'reduce' ? 'bg-rose-600 text-white shadow-xs' : 'text-stone-600 hover:text-stone-900'
+                  }`}
+                >
+                  ➖ Reduce / Minus
+                </button>
+              </div>
+
+              {/* Free Quantity + Unit */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-extrabold text-stone-700 uppercase mb-1">
+                    Quantity *
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    step="any"
+                    min="0.0001"
+                    autoFocus
+                    value={adjustForm.quantity}
+                    onChange={(e) => setAdjustForm(prev => ({ ...prev, quantity: e.target.value }))}
+                    placeholder="e.g. 0.5, 250, 5"
+                    className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs font-black bg-stone-50 focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-extrabold text-stone-700 uppercase mb-1">
+                    Unit
+                  </label>
+                  <select
+                    value={adjustForm.unit}
+                    onChange={(e) => handleAdjustUnitChange(e.target.value)}
+                    className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs font-bold bg-stone-50"
+                  >
+                    {UNITS.map(u => <option key={u} value={u}>{u}</option>)}
+                  </select>
+                </div>
+              </div>
+
+              {/* Live Conversion Preview */}
+              {adjustConvertedDelta !== 0 && (
+                <div className="px-3 py-2 bg-amber-50 border border-amber-200 rounded-xl text-xs flex items-center justify-between">
+                  <span className="text-amber-900 font-semibold">
+                    {adjustForm.mode === 'add' ? 'Add' : 'Minus'}: <strong>{Math.abs(adjustConvertedDelta)} {adjustingItem.unit}</strong>
+                  </span>
+                  <span className="font-black text-stone-900">
+                    New Stock: {Math.round(((Number(adjustingItem.currentStock) || 0) + adjustConvertedDelta) * 100) / 100} {adjustingItem.unit}
+                  </span>
+                </div>
+              )}
+
+              {/* Rate + Purchase History toggle when adding */}
+              {adjustForm.mode === 'add' && (
+                <div className="p-3 bg-stone-50 border border-stone-200 rounded-xl space-y-2.5">
+                  <div>
+                    <label className="block text-[11px] font-extrabold text-stone-700 uppercase mb-1">
+                      Rate (₹ per {adjustForm.unit})
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      min="0"
+                      value={adjustForm.ratePerUnit}
+                      onChange={(e) => setAdjustForm(prev => ({ ...prev, ratePerUnit: e.target.value }))}
+                      placeholder="Purana rate auto-filled"
+                      className="w-full px-3 py-1.5 border border-stone-300 rounded-lg text-xs font-bold bg-white"
+                    />
+                  </div>
+                  <label className="flex items-center gap-2 text-[11px] font-bold text-emerald-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={adjustForm.recordAsPurchase}
+                      onChange={(e) => setAdjustForm(prev => ({ ...prev, recordAsPurchase: e.target.checked }))}
+                      className="w-3.5 h-3.5 rounded text-emerald-600 cursor-pointer"
+                    />
+                    <span>Kharide hue stock (Purchase History) me bhi add karein</span>
+                  </label>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-[11px] font-extrabold text-stone-700 uppercase mb-1">Note / Reason (Optional)</label>
+                <input
+                  type="text"
+                  value={adjustForm.note}
+                  onChange={(e) => setAdjustForm(prev => ({ ...prev, note: e.target.value }))}
+                  placeholder={adjustForm.mode === 'add' ? 'e.g. Mandi se liya' : 'e.g. Physical count correction'}
+                  className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs bg-stone-50"
+                />
+              </div>
+
+              <div className="pt-2 border-t border-stone-200 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAdjustingItem(null)}
+                  className="px-4 py-2 text-xs text-stone-600 font-bold hover:bg-stone-100 rounded-xl cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className={`px-5 py-2 text-xs text-white font-black rounded-xl shadow-md cursor-pointer ${
+                    adjustForm.mode === 'add' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'
+                  }`}
+                >
+                  {adjustForm.mode === 'add' ? 'Save Added Stock ✓' : 'Save Reduced Stock ✓'}
                 </button>
               </div>
             </form>
