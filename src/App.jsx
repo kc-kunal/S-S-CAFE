@@ -2464,6 +2464,7 @@ export default function App() {
         procurementLogs={procurementLogs}
         wastageLogs={wastageLogs}
         khataLedger={khataLedger}
+        settlements={settlements}
         closingHistory={dayClosings}
         onSaveDayClosing={handleSaveDayClosing}
         currentCafe={currentCafe}
