@@ -223,6 +223,8 @@ export default function InventoryTracker({
     unit: 'Kg',
     ratePerUnit: '',
     recordAsPurchase: true,
+    recordAsWastage: true,
+    reason: 'Spoiled / Kharab',
     note: ''
   });
 
@@ -235,6 +237,8 @@ export default function InventoryTracker({
       unit: item.unit || 'Piece',
       ratePerUnit: rate > 0 ? String(Math.round(rate * 10000) / 10000) : '',
       recordAsPurchase: true,
+      recordAsWastage: true,
+      reason: 'Spoiled / Kharab',
       note: ''
     });
   };
@@ -274,6 +278,8 @@ export default function InventoryTracker({
     }
     onAdjustStock(adjustingItem.id, adjustConvertedDelta, {
       recordAsPurchase: adjustForm.recordAsPurchase,
+      recordAsWastage: adjustForm.recordAsWastage,
+      reason: adjustForm.note?.trim() || adjustForm.reason,
       ratePerUnit: ratePerInvUnit,
       note: adjustForm.note
     });
@@ -2436,13 +2442,66 @@ export default function InventoryTracker({
                 </div>
               )}
 
+              {/* Wastage / Loss toggle & reason presets when reducing */}
+              {adjustForm.mode === 'reduce' && (
+                <div className="p-3 bg-rose-50/70 border border-rose-200 rounded-xl space-y-2.5">
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { label: 'Spoiled / Kharab', isWastage: true },
+                      { label: 'Expired', isWastage: true },
+                      { label: 'Spillage / Damaged', isWastage: true },
+                      { label: 'Count Correction', isWastage: false }
+                    ].map(preset => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => setAdjustForm(prev => ({
+                          ...prev,
+                          reason: preset.label,
+                          recordAsWastage: preset.isWastage,
+                          note: preset.label
+                        }))}
+                        className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition ${
+                          adjustForm.reason === preset.label
+                            ? 'bg-rose-600 text-white border-rose-600'
+                            : 'bg-white text-stone-700 border-stone-200 hover:bg-rose-100/60'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                  <label className="flex items-start gap-2 text-[11px] font-bold text-rose-900 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={adjustForm.recordAsWastage}
+                      onChange={(e) => setAdjustForm(prev => ({ ...prev, recordAsWastage: e.target.checked }))}
+                      className="w-3.5 h-3.5 mt-0.5 rounded text-rose-600 cursor-pointer"
+                    />
+                    <span>
+                      Wastage / Kharab Maal me add karein
+                      {adjustConvertedDelta < 0 && Number(adjustingItem.unitCost) > 0 && (
+                        <span className="ml-1 text-rose-700 font-black">
+                          (~₹{Math.round(Math.abs(adjustConvertedDelta) * Number(adjustingItem.unitCost) * 100) / 100} loss)
+                        </span>
+                      )}
+                    </span>
+                  </label>
+                  <p className="text-[10px] text-rose-700 font-medium leading-snug">
+                    {adjustForm.recordAsWastage
+                      ? 'Ye entry P&L Dashboard → "Kharab Maal / Wastage" aur Bills & Expenses → "Wastage" me dikhegi.'
+                      : 'Sirf stock count adjust hoga (Dashboard wastage loss me add nahi hoga).'}
+                  </p>
+                </div>
+              )}
+
               <div>
                 <label className="block text-[11px] font-extrabold text-stone-700 uppercase mb-1">Note / Reason (Optional)</label>
                 <input
                   type="text"
                   value={adjustForm.note}
                   onChange={(e) => setAdjustForm(prev => ({ ...prev, note: e.target.value }))}
-                  placeholder={adjustForm.mode === 'add' ? 'e.g. Mandi se liya' : 'e.g. Physical count correction'}
+                  placeholder={adjustForm.mode === 'add' ? 'e.g. Mandi se liya' : 'e.g. Kharab ho gaye / Expired'}
                   className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs bg-stone-50"
                 />
               </div>

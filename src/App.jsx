@@ -1428,10 +1428,33 @@ export default function App() {
         showToast(`+${delta} ${target.unit} added to "${target.materialName}"!`);
       }
     } else {
-      const { updatedItem } = deductStockFIFO(target, Math.abs(delta));
+      const qtyReduced = Math.abs(delta);
+      const { updatedItem, deductedCost } = deductStockFIFO(target, qtyReduced);
       const updated = [{ ...updatedItem, _syncPending: true }, ...inventoryItems.filter(i => i.id !== id)];
       updateInventory(updated);
-      showToast(`Stock adjusted (${delta} ${target.unit}) for "${target.materialName}"`);
+
+      const shouldLogWastage = options.recordAsWastage !== false;
+      if (shouldLogWastage) {
+        const lossValue = Math.round((Number(deductedCost) || (qtyReduced * (Number(target.unitCost) || 0))) * 100) / 100;
+        const reasonText = options.reason?.trim() || options.note?.trim() || 'Spoiled / Kharab';
+        const wastageEntry = {
+          id: `waste-${Date.now()}`,
+          date: getTodayDateString(0),
+          ingredientId: target.id,
+          ingredientName: target.materialName,
+          quantity: Math.round(qtyReduced * 1000) / 1000,
+          unit: target.unit,
+          reason: reasonText,
+          costValue: lossValue,
+          loggedBy: 'Inventory Adjust',
+          remarks: options.note?.trim() || '',
+          _syncPending: true
+        };
+        updateWastage([wastageEntry, ...wastageLogs]);
+        showToast(`-${qtyReduced} ${target.unit} "${target.materialName}" deducted & ₹${lossValue} logged to P&L Dashboard (Wastage)!`);
+      } else {
+        showToast(`Stock corrected (${delta} ${target.unit}) for "${target.materialName}"`);
+      }
     }
   };
 
