@@ -2,7 +2,6 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Navbar from './components/Navbar';
 import FinancialDashboard from './components/FinancialDashboard';
 import SalesTracker from './components/SalesTracker';
-import ProcurementLog from './components/ProcurementLog';
 import InventoryTracker from './components/InventoryTracker';
 import ItemTable from './components/ItemTable';
 import ItemCards from './components/ItemCards';
@@ -1183,7 +1182,7 @@ export default function App() {
   };
 
   // 🛒 Procurement Handlers (Purchases automatically increase raw material stock with Unit Conversion & Smart Alias Matching)
-  const handleAddProcurement = (newProc) => {
+  const handleAddProcurement = (newProc, recipeLinkInfo = null) => {
     const updated = [newProc, ...procurementLogs];
     updateProcurement(updated);
 
@@ -1234,7 +1233,8 @@ export default function App() {
         reorderLevel: 5,
         unitCost: roundedCostPerInvUnit,
         lastUpdated: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
+        updatedAt: new Date().toISOString(),
+        _syncPending: true
       };
       updatedInv = [newItem, ...inventoryItems];
       showToast(`Logged purchase: Added ${qty} ${matUnit} to "${matName}" stock!`);
@@ -1279,33 +1279,42 @@ export default function App() {
     showToast('Procurement log entry deleted & inventory stock adjusted');
   };
 
-  // 👨‍🍳 Helper to auto-link a raw material to menu items' recipes
+  // 👨‍🍳 Helper to auto-link a raw material to menu items' recipes (supports per-item qty & unit)
   const linkIngredientToMenuItems = (rawItem, recipeLinkInfo) => {
     if (!recipeLinkInfo || !Array.isArray(recipeLinkInfo.itemIds) || !rawItem) return;
     const targetIds = new Set(recipeLinkInfo.itemIds);
     const fallbackQty = Number(recipeLinkInfo.quantity) || 1;
     const reqUnit = recipeLinkInfo.unit || rawItem.unit || 'Piece';
     const itemQuantities = recipeLinkInfo.itemQuantities || {};
+    const itemUnits = recipeLinkInfo.itemUnits || {};
+    const prevNameLower = (recipeLinkInfo.previousName || '').toLowerCase().trim();
+    const curNameLower = String(rawItem.materialName || '').toLowerCase().trim();
     let menuModified = false;
 
     const updatedMenu = menuItems.map(m => {
       const isTarget = targetIds.has(m.id);
       const curRecipe = Array.isArray(m.recipe) ? [...m.recipe] : [];
-      const matchIdx = curRecipe.findIndex(
-        r => (r.ingredientId && String(r.ingredientId).toLowerCase() === String(rawItem.id).toLowerCase()) ||
-             (r.name && String(r.name).toLowerCase().trim() === String(rawItem.materialName).toLowerCase().trim())
-      );
+      const matchIdx = curRecipe.findIndex(r => {
+        const rId = r.ingredientId ? String(r.ingredientId).toLowerCase() : '';
+        const rName = r.name ? String(r.name).toLowerCase().trim() : '';
+        return (
+          (rId && rId === String(rawItem.id).toLowerCase()) ||
+          (rName && rName === curNameLower) ||
+          (prevNameLower && rName === prevNameLower)
+        );
+      });
 
       if (isTarget) {
         const itemQty = (itemQuantities[m.id] !== undefined && itemQuantities[m.id] !== '')
           ? (Number(itemQuantities[m.id]) || fallbackQty)
           : fallbackQty;
+        const itemUnit = itemUnits[m.id] || reqUnit;
 
         const ingObj = {
           ingredientId: rawItem.id,
           name: rawItem.materialName,
           quantity: itemQty,
-          unit: reqUnit,
+          unit: itemUnit,
           isCustom: false
         };
         if (matchIdx >= 0) {
@@ -1327,15 +1336,14 @@ export default function App() {
     if (menuModified) {
       updateMenu(updatedMenu);
       if (targetIds.size > 0) {
-        showToast(`👨‍🍳 Recipe auto-updated: "${rawItem.materialName}" (${reqUnit}) linked across ${targetIds.size} menu items!`);
+        showToast(`👨‍🍳 Recipe updated: "${rawItem.materialName}" linked across ${targetIds.size} menu items!`);
       }
     }
   };
 
   // 📦 Inventory Management Handlers
   const handleSaveInventoryItem = (itemToSave, recipeLinkInfo) => {
-    const activeId = currentCafe?.cafeId || 'default';
-    const exists = inventoryItems.some(i => i.id === itemToSave.id);
+    const existingItem = inventoryItems.find(i => i.id === itemToSave.id);
     const enrichedItem = {
       ...itemToSave,
       lastUpdated: new Date().toISOString(),
@@ -1343,7 +1351,7 @@ export default function App() {
       _syncPending: true
     };
     let updated;
-    if (exists) {
+    if (existingItem) {
       updated = [enrichedItem, ...inventoryItems.filter(i => i.id !== itemToSave.id)];
       showToast(`Updated material "${itemToSave.materialName}"`);
     } else {
@@ -1351,12 +1359,12 @@ export default function App() {
       showToast(`Added raw material "${itemToSave.materialName}" to inventory`);
     }
     updateInventory(updated);
-    if (isFirebaseConfigured()) {
-      syncSingleInventory(enrichedItem, activeId);
-    }
 
     if (recipeLinkInfo) {
-      linkIngredientToMenuItems(enrichedItem, recipeLinkInfo);
+      linkIngredientToMenuItems(enrichedItem, {
+        ...recipeLinkInfo,
+        previousName: existingItem?.materialName || ''
+      });
     }
   };
 
@@ -1847,43 +1855,30 @@ export default function App() {
               )}
             </button>
 
-            {/* 3. Raw Material Inventory Tab */}
+            {/* 3. Raw Material Inventory & Stock-In Tab */}
             <button
               type="button"
               onClick={() => handleTabClick('inventory')}
               className={`flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap cursor-pointer shrink-0 md:w-full ${
-                activeTab === 'inventory'
+                activeTab === 'inventory' || activeTab === 'procurement'
                   ? 'bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-md shadow-indigo-600/20'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
               }`}
-              title={isStaffMode ? 'Owner PIN Protected' : 'Raw Materials Inventory'}
+              title={isStaffMode ? 'Owner PIN Protected' : 'Inventory, Purchases & Menu Usage'}
             >
               <div className="flex items-center gap-2.5">
-                <Boxes className={`w-4 h-4 ${activeTab === 'inventory' ? 'text-white' : 'text-emerald-600'}`} />
+                <Boxes className={`w-4 h-4 ${activeTab === 'inventory' || activeTab === 'procurement' ? 'text-white' : 'text-emerald-600'}`} />
                 <span>Inventory</span>
               </div>
-              {isStaffMode && <span className="text-[10px]">🔒</span>}
-            </button>
-
-            {/* 4. Purchases (Procurement) Tab */}
-            <button
-              type="button"
-              onClick={() => handleTabClick('procurement')}
-              className={`flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap cursor-pointer shrink-0 md:w-full ${
-                activeTab === 'procurement'
-                  ? 'bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-md shadow-indigo-600/20'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <PackageCheck className={`w-4 h-4 ${activeTab === 'procurement' ? 'text-white' : 'text-blue-600'}`} />
-                <span>Purchases</span>
-              </div>
-              <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded-md ${
-                activeTab === 'procurement' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500 hidden md:inline'
-              }`}>
-                In
-              </span>
+              {isStaffMode ? (
+                <span className="text-[10px]">🔒</span>
+              ) : (
+                <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded-md ${
+                  activeTab === 'inventory' || activeTab === 'procurement' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500 hidden md:inline'
+                }`}>
+                  {inventoryItems.length}
+                </span>
+              )}
             </button>
 
             {/* 5. Bills & Expenses Tab */}
@@ -2045,15 +2040,18 @@ export default function App() {
           />
         )}
 
-        {/* 📦 Raw Material Inventory Tab View */}
-        {activeTab === 'inventory' && (
+        {/* 📦 Unified Raw Material Inventory, Stock-In & Menu Usage Tab */}
+        {(activeTab === 'inventory' || activeTab === 'procurement') && (
           <InventoryTracker
             inventoryItems={inventoryItems}
             menuItems={menuItems}
+            procurementLogs={procurementLogs}
             onSaveItem={handleSaveInventoryItem}
             onDeleteItem={handleDeleteInventoryItem}
             onAdjustStock={handleAdjustStock}
-            onNavigateToProcurement={() => setActiveTab('procurement')}
+            onAddProcurement={handleAddProcurement}
+            onDeleteProcurement={handleDeleteProcurement}
+            initialSubTab={activeTab === 'procurement' ? 'purchases' : 'stock'}
           />
         )}
 
@@ -2070,16 +2068,6 @@ export default function App() {
             onOpenSettlementsModal={handleOpenSettlementsModal}
             isStaffMode={isStaffMode}
             onPromptUnlock={handlePromptUnlockStaffMode}
-          />
-        )}
-
-        {activeTab === 'procurement' && (
-          <ProcurementLog
-            procurementLogs={procurementLogs}
-            inventoryItems={inventoryItems}
-            menuItems={menuItems}
-            onAddProcurement={handleAddProcurement}
-            onDeleteProcurement={handleDeleteProcurement}
           />
         )}
 
@@ -2462,15 +2450,6 @@ export default function App() {
         >
           <PieChart className="w-4 h-4" />
           <span className="text-[10px]">P&L{isStaffMode ? '🔒' : ''}</span>
-        </button>
-
-        <button
-          onClick={() => handleTabClick('procurement')}
-          className={`flex flex-col items-center gap-1 py-1 px-1.5 rounded-xl transition-all cursor-pointer ${activeTab === 'procurement' ? 'text-amber-400 font-extrabold scale-105' : 'text-stone-400 hover:text-stone-200'
-            }`}
-        >
-          <PackageCheck className="w-4 h-4" />
-          <span className="text-[9px]">Purchases</span>
         </button>
 
         <button
