@@ -27,6 +27,7 @@ import {
   subscribeToAuthChanges,
   getLocalActiveCafe,
   setLocalActiveCafe,
+  updateCafeDetails,
   logoutCafeOwner
 } from './utils/auth';
 import { triggerAutomaticStockAlerts, sendTelegramNewOrderAlert } from './utils/telegramAlert';
@@ -59,7 +60,10 @@ import {
   RESTAURANT_HOTEL_INVENTORY_ITEMS,
   RESTAURANT_HOTEL_MENU_ITEMS,
   seedHotelRestaurantData,
-  seedCafeData
+  seedCafeData,
+  hasStarterDemoItems,
+  isStarterDemoMenuItem,
+  isStarterDemoInventoryItem
 } from './utils/storage';
 import { isFirebaseConfigured } from './utils/firebase';
 import {
@@ -144,6 +148,30 @@ export default function App() {
   const [isCleanSlate, setIsCleanSlate] = useState(() => Boolean(currentCafe?.isCleanSlate || isCleanSlateActive(activeIdOnBoot)));
   const [isClearDemoModalOpen, setIsClearDemoModalOpen] = useState(false);
   const [clearDemoLoading, setClearDemoLoading] = useState(false);
+
+  // Detect whether current catalog actually contains starter demo items vs user's real items
+  const hasDemoMenuItems = useMemo(() => hasStarterDemoItems(menuItems, []), [menuItems]);
+  const hasAnyStarterDemoItems = useMemo(() => hasStarterDemoItems(menuItems, inventoryItems), [menuItems, inventoryItems]);
+
+  // Auto-sync clean-slate flag across devices/incognito once user has manually built non-demo items
+  useEffect(() => {
+    const activeId = currentCafe?.cafeId;
+    if (!activeId || activeId === 'default') return;
+    if (menuItems.length > 0 && !hasAnyStarterDemoItems) {
+      if (!isCleanSlate) {
+        setCleanSlateMarker(activeId, true);
+        setIsCleanSlate(true);
+      }
+      if (!currentCafe.isCleanSlate) {
+        const updatedCafe = { ...currentCafe, isCleanSlate: true };
+        setCurrentCafe(updatedCafe);
+        setLocalActiveCafe(updatedCafe);
+        if (isFirebaseConfigured()) {
+          updateCafeDetails(activeId, { isCleanSlate: true }).catch(() => {});
+        }
+      }
+    }
+  }, [menuItems.length, hasAnyStarterDemoItems, isCleanSlate, currentCafe]);
 
   // 🔒 Priority 1: Staff PIN Lock State
   const [isStaffMode, setIsStaffMode] = useState(false);
@@ -377,13 +405,25 @@ export default function App() {
       setCurrentUser(user);
       if (user && cafe) {
         setIsDemoMode(false);
+        if (cafe.isCleanSlate) {
+          setCleanSlateMarker(cafe.cafeId, true);
+        }
         setCurrentCafe(cafe);
         setUserCafes(cafes);
         loadCafeData(cafe.cafeId);
+        if (cafe.isCleanSlate) {
+          setIsCleanSlate(true);
+        }
       } else if (cafe) {
+        if (cafe.isCleanSlate) {
+          setCleanSlateMarker(cafe.cafeId, true);
+        }
         setCurrentCafe(cafe);
         setUserCafes(cafes || [cafe]);
         loadCafeData(cafe.cafeId);
+        if (cafe.isCleanSlate) {
+          setIsCleanSlate(true);
+        }
       } else if (!user) {
         const urlCafe = getInitialCafeParam();
         if (urlCafe) {
@@ -624,7 +664,8 @@ export default function App() {
       clearPurchases = true,
       clearWastage = true,
       clearSales = false,
-      clearExpenses = false
+      clearExpenses = false,
+      onlyDemoItems = false
     } = options;
 
     const activeId = currentCafe?.cafeId || 'default';
@@ -633,52 +674,80 @@ export default function App() {
     setCleanSlateMarker(activeId, true);
     setIsCleanSlate(true);
 
-    if (clearMenu) {
-      saveStoredMenu([], activeId);
-      setMenuItems([]);
-    }
-    if (clearInventory) {
-      saveStoredInventory([], activeId);
-      setInventoryItems([]);
-    }
-    if (clearPurchases) {
-      saveStoredProcurement([], activeId);
-      setProcurementLogs([]);
-    }
-    if (clearWastage) {
-      saveStoredWastage([], activeId);
-      setWastageLogs([]);
-    }
-    if (clearSales) {
-      saveStoredSales([], activeId);
-      setSalesLogs([]);
-    }
-    if (clearExpenses) {
-      saveStoredExpenses([], activeId);
-      setExpenses([]);
+    if (onlyDemoItems) {
+      // Preserve manually added real items and remove only starter demo items
+      const demoMenusToRemove = menuItems.filter(isStarterDemoMenuItem);
+      const customMenu = menuItems.filter(item => !isStarterDemoMenuItem(item));
+      if (clearMenu && demoMenusToRemove.length > 0) {
+        saveStoredMenu(customMenu, activeId);
+        setMenuItems(customMenu);
+        if (isFirebaseConfigured()) {
+          await Promise.all(demoMenusToRemove.map(item => deleteSingleMenuItem(item.id, activeId)));
+        }
+      }
+
+      const demoInvToRemove = inventoryItems.filter(isStarterDemoInventoryItem);
+      const customInv = inventoryItems.filter(item => !isStarterDemoInventoryItem(item));
+      if (clearInventory && demoInvToRemove.length > 0) {
+        saveStoredInventory(customInv, activeId);
+        setInventoryItems(customInv);
+        if (isFirebaseConfigured()) {
+          await Promise.all(demoInvToRemove.map(item => deleteSingleInventory(item.id, activeId)));
+        }
+      }
+    } else {
+      if (clearMenu) {
+        saveStoredMenu([], activeId);
+        setMenuItems([]);
+      }
+      if (clearInventory) {
+        saveStoredInventory([], activeId);
+        setInventoryItems([]);
+      }
+      if (clearPurchases) {
+        saveStoredProcurement([], activeId);
+        setProcurementLogs([]);
+      }
+      if (clearWastage) {
+        saveStoredWastage([], activeId);
+        setWastageLogs([]);
+      }
+      if (clearSales) {
+        saveStoredSales([], activeId);
+        setSalesLogs([]);
+      }
+      if (clearExpenses) {
+        saveStoredExpenses([], activeId);
+        setExpenses([]);
+      }
     }
 
     if (currentCafe) {
       const updatedCafe = { ...currentCafe, isCleanSlate: true };
       setCurrentCafe(updatedCafe);
       setLocalActiveCafe(updatedCafe);
+      if (activeId !== 'default' && isFirebaseConfigured()) {
+        updateCafeDetails(activeId, { isCleanSlate: true }).catch(() => {});
+      }
     }
 
-    try {
-      await wipeCloudTenantCollections(activeId, {
-        clearMenu,
-        clearInventory,
-        clearProcurement: clearPurchases,
-        clearPurchases,
-        clearWastage,
-        clearSales,
-        clearExpenses
-      });
-    } catch (e) {
-      console.warn('Could not wipe cloud tenant data:', e);
+    if (!onlyDemoItems) {
+      try {
+        await wipeCloudTenantCollections(activeId, {
+          clearMenu,
+          clearInventory,
+          clearProcurement: clearPurchases,
+          clearPurchases,
+          clearWastage,
+          clearSales,
+          clearExpenses
+        });
+      } catch (e) {
+        console.warn('Could not wipe cloud tenant data:', e);
+      }
     }
 
-    showToast('✨ Clean Slate Activated! Saara demo stock aur recipes hat gaye. Ab aap apna original menu aur stock daal sakte hain.');
+    showToast('✨ Demo data hat gaya! Aapke manually add kiye items safe hain.');
   };
 
   // 🍽️ Load Business Catalog Preset (Hotel & Family Restaurant vs Fast Food Cafe)
@@ -686,6 +755,9 @@ export default function App() {
     const activeId = currentCafe?.cafeId || 'default';
     setCleanSlateMarker(activeId, false);
     setIsCleanSlate(false);
+    if (activeId !== 'default' && isFirebaseConfigured()) {
+      updateCafeDetails(activeId, { isCleanSlate: false }).catch(() => {});
+    }
     if (presetType === 'hotel') {
       seedHotelRestaurantData(activeId);
       const menu = getStoredMenu(activeId);
@@ -2169,7 +2241,7 @@ export default function App() {
                   <Plus className="w-4 h-4" />
                   <span>+ Add Item</span>
                 </button>
-                {!isCleanSlate && menuItems.length > 0 && (
+                {!isCleanSlate && hasDemoMenuItems && (
                   <button
                     type="button"
                     onClick={() => setIsClearDemoModalOpen(true)}
@@ -2284,10 +2356,11 @@ export default function App() {
                     await handleResetToCleanSlate({
                       clearMenu: true,
                       clearInventory: true,
-                      clearPurchases: true,
-                      clearWastage: true,
+                      clearPurchases: false,
+                      clearWastage: false,
                       clearSales: false,
-                      clearExpenses: false
+                      clearExpenses: false,
+                      onlyDemoItems: true
                     });
                     setIsCleanSlate(true);
                     setIsClearDemoModalOpen(false);

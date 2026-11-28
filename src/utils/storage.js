@@ -1136,6 +1136,27 @@ let currentCafeId = 'default';
 // Clean Slate Marker Key: When active, tenant runs in production clean-slate mode and NEVER falls back to demo data
 const CLEAN_SLATE_STORAGE_KEY = 'ss_cafe_clean_slate_active_v1';
 
+const getDemoMenuIds = () => new Set([
+  ...INITIAL_MENU_ITEMS.map(i => i.id),
+  ...RESTAURANT_HOTEL_MENU_ITEMS.map(i => i.id)
+]);
+
+const getDemoInventoryIds = () => new Set([
+  ...INITIAL_INVENTORY_ITEMS.map(i => i.id),
+  ...RESTAURANT_HOTEL_INVENTORY_ITEMS.map(i => i.id)
+]);
+
+export const isStarterDemoMenuItem = (item) => Boolean(item?.id && getDemoMenuIds().has(item.id));
+export const isStarterDemoInventoryItem = (item) => Boolean(item?.id && getDemoInventoryIds().has(item.id));
+
+export const hasStarterDemoItems = (menuItems = [], inventoryItems = []) => {
+  const menuDemoIds = getDemoMenuIds();
+  const invDemoIds = getDemoInventoryIds();
+  const hasDemoMenu = Array.isArray(menuItems) && menuItems.some(item => item?.id && menuDemoIds.has(item.id));
+  const hasDemoInv = Array.isArray(inventoryItems) && inventoryItems.some(item => item?.id && invDemoIds.has(item.id));
+  return hasDemoMenu || hasDemoInv;
+};
+
 export const isCleanSlateActive = (cafeId = currentCafeId) => {
   try {
     const key = getScopedKey(CLEAN_SLATE_STORAGE_KEY, cafeId);
