@@ -51,6 +51,7 @@ import {
   checkItemStock,
   convertQuantity,
   findMatchingInventoryItem,
+  getTodayDateString,
   INITIAL_INVENTORY_ITEMS,
   RESTAURANT_HOTEL_INVENTORY_ITEMS,
   RESTAURANT_HOTEL_MENU_ITEMS,
@@ -1339,9 +1340,32 @@ export default function App() {
     }
   };
 
+  const buildQuickProcurementEntry = (item, addedQty, sourceLabel = 'Quick Stock Add') => {
+    const now = new Date();
+    const rate = Number(item.unitCost) || 0;
+    return {
+      id: `proc-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+      materialName: item.materialName,
+      category: item.category || 'Groceries',
+      quantityReceived: addedQty,
+      unit: item.unit || 'Piece',
+      ratePerUnit: rate,
+      totalCost: Math.round(addedQty * rate * 100) / 100,
+      supplier: sourceLabel,
+      date: getTodayDateString(0),
+      time: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      createdAt: now.toISOString(),
+      _syncPending: true
+    };
+  };
+
   // 📦 Inventory Management Handlers
-  const handleSaveInventoryItem = (itemToSave, recipeLinkInfo) => {
+  const handleSaveInventoryItem = (itemToSave, recipeLinkInfo, purchaseSyncOptions = null) => {
     const existingItem = inventoryItems.find(i => i.id === itemToSave.id);
+    const prevStock = existingItem ? (Number(existingItem.currentStock) || 0) : 0;
+    const newStock = Number(itemToSave.currentStock) || 0;
+    const addedStock = Math.round((newStock - prevStock) * 100) / 100;
+
     const enrichedItem = {
       ...itemToSave,
       lastUpdated: new Date().toISOString(),
@@ -1357,6 +1381,15 @@ export default function App() {
       showToast(`Added raw material "${itemToSave.materialName}" to inventory`);
     }
     updateInventory(updated);
+
+    if (addedStock > 0 && purchaseSyncOptions?.recordAsPurchase !== false) {
+      const procEntry = buildQuickProcurementEntry(
+        enrichedItem,
+        addedStock,
+        existingItem ? 'Quick Edit Stock Add' : 'Opening / Initial Stock'
+      );
+      updateProcurement([procEntry, ...procurementLogs]);
+    }
 
     if (recipeLinkInfo) {
       linkIngredientToMenuItems(enrichedItem, {
@@ -1388,7 +1421,14 @@ export default function App() {
     };
     const updated = [updatedItem, ...inventoryItems.filter(i => i.id !== id)];
     updateInventory(updated);
-    showToast(`Stock balance adjusted (${delta > 0 ? '+' : ''}${delta})`);
+
+    if (delta > 0) {
+      const procEntry = buildQuickProcurementEntry(updatedItem, delta, 'Quick Adjust (+Stock)');
+      updateProcurement([procEntry, ...procurementLogs]);
+      showToast(`+${delta} ${target.unit} added to "${target.materialName}" & Purchase History!`);
+    } else {
+      showToast(`Stock balance adjusted (${delta})`);
+    }
   };
 
   const handleRestoreFriendData = async () => {

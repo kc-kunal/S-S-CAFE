@@ -19,8 +19,60 @@ import {
 import {
   findMatchingInventoryItem,
   convertQuantity,
-  getTodayDateString
+  getTodayDateString,
+  levenshteinDistance
 } from '../utils/storage';
+
+const normalizeMaterialText = (text = '') =>
+  String(text)
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const singularizeWords = (text = '') =>
+  normalizeMaterialText(text)
+    .split(' ')
+    .filter(Boolean)
+    .map(w => (w.length > 3 ? w.replace(/(es|s)$/i, '') : w))
+    .join(' ');
+
+const squashRepeats = (text = '') => text.replace(/(.)\1+/g, '$1');
+
+const findSimilarInventoryMaterials = (query, inventoryItems = [], excludeId = null) => {
+  const qNorm = normalizeMaterialText(query);
+  if (!qNorm || qNorm.length < 2) return [];
+  const qSing = singularizeWords(query);
+  const qSquash = squashRepeats(qSing);
+
+  const scored = [];
+  inventoryItems.forEach((item) => {
+    if (!item || (excludeId && item.id === excludeId)) return;
+    const nameNorm = normalizeMaterialText(item.materialName);
+    if (!nameNorm) return;
+    const nameSing = singularizeWords(item.materialName);
+    const nameSquash = squashRepeats(nameSing);
+
+    const isExactMatch = qNorm === nameNorm || qSing === nameSing || qSquash === nameSquash;
+    const dist = levenshteinDistance(qSquash, nameSquash);
+    const maxLen = Math.max(qSquash.length, nameSquash.length);
+    const isCloseTypo = maxLen >= 4 && dist <= (maxLen >= 8 ? 3 : 2);
+    const isPartial = nameNorm.includes(qNorm) || qNorm.includes(nameNorm) || nameSquash.includes(qSquash);
+
+    if (isExactMatch || isCloseTypo || isPartial) {
+      scored.push({
+        item,
+        isDuplicate: isExactMatch || isCloseTypo,
+        rank: isExactMatch ? 0 : isCloseTypo ? 1 : 2,
+        dist
+      });
+    }
+  });
+
+  return scored
+    .sort((a, b) => a.rank - b.rank || a.dist - b.dist)
+    .slice(0, 5);
+};
 
 const CATEGORIES = ['Dairy', 'Beans & Teas', 'Produce', 'Bakery', 'Packaging', 'Groceries', 'Beverages', 'Spices & Sauces', 'Frozen'];
 const UNITS = ['Kg', 'Gram', 'Liters', 'ml', 'Piece', 'Slice', 'Portion', 'Packets', 'Bags', 'Boxes', 'Packs', 'Units'];
@@ -143,6 +195,8 @@ export default function InventoryTracker({
   const [packagingSearch, setPackagingSearch] = useState('');
   const [packagingCategory, setPackagingCategory] = useState('ALL');
   const [showLinkedOnly, setShowLinkedOnly] = useState(false);
+  const [recordAddedStockAsPurchase, setRecordAddedStockAsPurchase] = useState(true);
+  const [duplicateWarningItem, setDuplicateWarningItem] = useState(null);
 
   // Quick Stock-In / Purchase Modal State
   const [isPurchaseModalOpen, setIsPurchaseModalOpen] = useState(false);
@@ -256,6 +310,8 @@ export default function InventoryTracker({
     setPackagingSearch('');
     setPackagingCategory('ALL');
     setShowLinkedOnly(false);
+    setRecordAddedStockAsPurchase(true);
+    setDuplicateWarningItem(null);
     setIsModalOpen(true);
   };
 
@@ -307,6 +363,8 @@ export default function InventoryTracker({
     setPackagingSearch('');
     setPackagingCategory('ALL');
     setShowLinkedOnly(false);
+    setRecordAddedStockAsPurchase(true);
+    setDuplicateWarningItem(null);
     setIsModalOpen(true);
   };
 
@@ -441,10 +499,18 @@ export default function InventoryTracker({
     });
   };
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    if (!formData.materialName.trim()) return;
+  const similarMaterialMatches = useMemo(
+    () => findSimilarInventoryMaterials(formData.materialName, inventoryItems, editingItem?.id),
+    [formData.materialName, inventoryItems, editingItem?.id]
+  );
 
+  const addedStockDelta = useMemo(() => {
+    const newQty = Number(formData.currentStock) || 0;
+    const prevQty = editingItem ? (Number(editingItem.currentStock) || 0) : 0;
+    return Math.round((newQty - prevQty) * 100) / 100;
+  }, [formData.currentStock, editingItem]);
+
+  const commitSaveMaterial = () => {
     const itemToSave = {
       id: editingItem ? editingItem.id : `inv-${Date.now()}`,
       materialName: formData.materialName.trim(),
@@ -479,8 +545,25 @@ export default function InventoryTracker({
       syncUnchecked: Boolean(editingItem)
     } : null;
 
-    onSaveItem(itemToSave, recipeLinkInfo);
+    onSaveItem(itemToSave, recipeLinkInfo, { recordAsPurchase: recordAddedStockAsPurchase });
+    setDuplicateWarningItem(null);
     setIsModalOpen(false);
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!formData.materialName.trim()) return;
+
+    // Prevent accidental duplicate creation (e.g., "pizzaa boxs" when "Pizza Box" already exists)
+    if (!editingItem && !duplicateWarningItem) {
+      const strongDup = similarMaterialMatches.find(m => m.isDuplicate);
+      if (strongDup) {
+        setDuplicateWarningItem(strongDup.item);
+        return;
+      }
+    }
+
+    commitSaveMaterial();
   };
 
   // --- Quick Stock-In / Purchase Modal Helpers ---
@@ -1369,7 +1452,10 @@ export default function InventoryTracker({
                     type="text"
                     required
                     value={formData.materialName}
-                    onChange={(e) => setFormData({ ...formData, materialName: e.target.value })}
+                    onChange={(e) => {
+                      setFormData({ ...formData, materialName: e.target.value });
+                      setDuplicateWarningItem(null);
+                    }}
                     placeholder={
                       formData.category === 'Packaging'
                         ? 'e.g. Pizza Box 7", Paper Plate Medium, Shake Glass, Burger Bag'
@@ -1377,6 +1463,96 @@ export default function InventoryTracker({
                     }
                     className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs font-semibold bg-stone-50 text-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
                   />
+
+                  {/* Live Similar / Existing Inventory Suggestions */}
+                  {similarMaterialMatches.length > 0 && (
+                    <div className="mt-2 p-2.5 bg-amber-50 border border-amber-300 rounded-xl space-y-1.5">
+                      <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-amber-950">
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                        <span>
+                          {similarMaterialMatches.some(m => m.isDuplicate)
+                            ? 'Yeh material (ya milta-julta naam) Inventory me pehle se hai:'
+                            : 'Milte-julte existing materials:'}
+                        </span>
+                      </div>
+                      <div className="space-y-1 max-h-32 overflow-y-auto">
+                        {similarMaterialMatches.map(({ item: match, isDuplicate }) => (
+                          <div
+                            key={match.id}
+                            className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-xs ${
+                              isDuplicate ? 'bg-white border-amber-400' : 'bg-white/80 border-stone-200'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <span className="font-bold text-stone-900 truncate block">{match.materialName}</span>
+                              <span className="text-[10px] text-stone-500">
+                                Stock: <strong>{match.currentStock} {match.unit}</strong> • {match.category}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEdit(match)}
+                                className="px-2 py-1 bg-amber-100 hover:bg-amber-200 text-amber-950 rounded-md text-[10px] font-extrabold cursor-pointer"
+                              >
+                                Edit Existing
+                              </button>
+                              {onAddProcurement && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setIsModalOpen(false);
+                                    openPurchaseModal(match);
+                                  }}
+                                  className="px-2 py-1 bg-emerald-100 hover:bg-emerald-200 text-emerald-900 rounded-md text-[10px] font-extrabold cursor-pointer"
+                                >
+                                  + Stock In
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Duplicate Save Guard Banner */}
+                  {duplicateWarningItem && (
+                    <div className="mt-2 p-2.5 bg-rose-50 border border-rose-300 rounded-xl text-xs space-y-2">
+                      <p className="font-bold text-rose-900">
+                        ⚠️ "{duplicateWarningItem.materialName}" pehle se maujood hai! Naya duplicate item banane ke bajaye existing item update karein?
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEdit(duplicateWarningItem)}
+                          className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                        >
+                          Open "{duplicateWarningItem.materialName}"
+                        </button>
+                        {onAddProcurement && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsModalOpen(false);
+                              openPurchaseModal(duplicateWarningItem);
+                            }}
+                            className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                          >
+                            + Add Stock In
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={commitSaveMaterial}
+                          className="px-2.5 py-1 bg-white border border-rose-300 text-rose-700 hover:bg-rose-100 rounded-lg text-[11px] font-bold cursor-pointer"
+                        >
+                          Nahi, Alag Item Banayein
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   {formData.category === 'Packaging' && (
                     <div className="flex flex-wrap gap-1.5 mt-1.5 items-center">
                       <span className="text-[10px] text-stone-400 font-medium">Quick Suggestions:</span>
@@ -1447,7 +1623,19 @@ export default function InventoryTracker({
                       onChange={(e) => setFormData({ ...formData, currentStock: e.target.value })}
                       className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs font-black bg-white text-stone-900 focus:outline-none focus:border-amber-500"
                     />
-                    <p className="text-[10px] text-stone-400 mt-0.5">Direct stock set ya correct karein</p>
+                    {addedStockDelta > 0 ? (
+                      <label className="mt-1.5 flex items-center gap-1.5 text-[10px] font-bold text-emerald-800 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={recordAddedStockAsPurchase}
+                          onChange={(e) => setRecordAddedStockAsPurchase(e.target.checked)}
+                          className="w-3.5 h-3.5 rounded text-emerald-600 cursor-pointer"
+                        />
+                        <span>+{addedStockDelta} {formData.unit} ko Purchased Stock (Purchase History) me bhi add karein</span>
+                      </label>
+                    ) : (
+                      <p className="text-[10px] text-stone-400 mt-0.5">Direct stock set ya correct karein</p>
+                    )}
                   </div>
 
                   <div>
