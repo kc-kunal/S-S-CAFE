@@ -273,3 +273,11 @@
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
 }
+
+/* Hide external hosting badge overlay */
+#nl-badge {
+  display: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
