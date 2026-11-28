@@ -1136,7 +1136,7 @@ export default function InventoryTracker({
                   <thead>
                     <tr className="bg-stone-50/90 text-stone-600 font-extrabold uppercase tracking-wider text-[10px] border-b border-stone-200">
                       <th className="py-2.5 px-3.5">Material</th>
-                      <th className="py-2.5 px-3">Menu Usage (Recipe)</th>
+                      <th className="py-2.5 px-2.5 w-36">Menu Usage</th>
                       <th className="py-2.5 px-3 text-center">Current Stock</th>
                       <th className="py-2.5 px-3 text-right">Khareed Rate</th>
                       <th className="py-2.5 px-3 text-right">Stock Value</th>
@@ -1166,28 +1166,28 @@ export default function InventoryTracker({
                           </td>
 
                           {/* Linked Menu Usage Column */}
-                          <td className="py-2.5 px-3">
+                          <td className="py-2.5 px-2.5 max-w-[145px]">
                             <button
                               type="button"
                               onClick={() => handleOpenEdit(item)}
-                              className="text-left group cursor-pointer"
+                              className="text-left group cursor-pointer max-w-full"
                               title="Click karke menu items & per-item quantity edit karein"
                             >
                               {linkedMenus.length > 0 ? (
                                 <div className="space-y-0.5">
                                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200 group-hover:bg-indigo-100">
-                                    <Link2 className="w-3 h-3" />
-                                    <span>{linkedMenus.length} Menu {linkedMenus.length === 1 ? 'Item' : 'Items'}</span>
+                                    <Link2 className="w-3 h-3 shrink-0" />
+                                    <span>{linkedMenus.length} {linkedMenus.length === 1 ? 'Item' : 'Items'}</span>
                                   </span>
-                                  <div className="text-[10px] text-stone-500 max-w-[200px] truncate">
+                                  <div className="text-[10px] text-stone-500 max-w-[130px] truncate">
                                     {linkedMenus.slice(0, 2).map(m => `${m.name} (${m.qty} ${m.unit})`).join(', ')}
                                     {linkedMenus.length > 2 ? ` +${linkedMenus.length - 2}` : ''}
                                   </div>
                                 </div>
                               ) : (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-stone-100 text-stone-500 border border-stone-200 group-hover:bg-amber-100 group-hover:text-amber-900 group-hover:border-amber-300">
-                                  <UtensilsCrossed className="w-3 h-3" />
-                                  <span>+ Set Menu Usage</span>
+                                  <UtensilsCrossed className="w-3 h-3 shrink-0" />
+                                  <span>+ Set Usage</span>
                                 </span>
                               )}
                             </button>
@@ -1275,19 +1275,9 @@ export default function InventoryTracker({
                             </button>
                           </td>
 
-                          {/* Actions: + Stock In, Edit, Delete */}
+                          {/* Actions: Edit, Delete */}
                           <td className="py-2.5 px-3 text-center">
                             <div className="flex items-center justify-center space-x-1">
-                              {onAddProcurement && (
-                                <button
-                                  type="button"
-                                  onClick={() => openPurchaseModal(item)}
-                                  className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-[10px] font-extrabold cursor-pointer transition-colors"
-                                  title="Is item ki nayi khareed (Stock In) add karein"
-                                >
-                                  + Stock In
-                                </button>
-                              )}
                               <button
                                 type="button"
                                 onClick={() => handleOpenEdit(item)}
@@ -1335,15 +1325,6 @@ export default function InventoryTracker({
                         </div>
 
                         <div className="flex items-center space-x-1 shrink-0">
-                          {onAddProcurement && (
-                            <button
-                              type="button"
-                              onClick={() => openPurchaseModal(item)}
-                              className="px-2 py-0.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg text-[10px] font-extrabold cursor-pointer"
-                            >
-                              + Stock In
-                            </button>
-                          )}
                           <button
                             type="button"
                             onClick={() => handleOpenEdit(item)}
