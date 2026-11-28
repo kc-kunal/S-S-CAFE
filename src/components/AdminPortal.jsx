@@ -34,8 +34,10 @@ import {
   Clock,
   ChevronRight,
   Sliders,
-  DollarSign
+  DollarSign,
+  UtensilsCrossed
 } from 'lucide-react';
+import AdminCatalogModal from './AdminCatalogModal';
 import {
   getAdminUsers,
   getAdminLoginHistory,
@@ -85,6 +87,7 @@ export default function AdminPortal({ onExit, onSwitchCafe }) {
   // Settings state
   const [masterConfig, setMasterConfig] = useState(getMasterAdminConfig());
   const [settingsMsg, setSettingsMsg] = useState(null);
+  const [catalogUser, setCatalogUser] = useState(null);
 
   // Load Admin Data
   const loadData = async () => {
@@ -714,6 +717,17 @@ export default function AdminPortal({ onExit, onSwitchCafe }) {
                           <td className="px-4 py-3 text-right">
                             <div className="inline-flex items-center gap-1.5">
                               
+                              {/* Manage User Menu & Inventory */}
+                              <button
+                                type="button"
+                                onClick={() => setCatalogUser(user)}
+                                className="px-2.5 py-1 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 rounded-lg font-bold text-[10px] flex items-center gap-1 cursor-pointer transition-colors"
+                                title="Add or Edit this user's Menu & Inventory"
+                              >
+                                <UtensilsCrossed className="w-3 h-3" />
+                                <span>Menu & Stock</span>
+                              </button>
+
                               {/* Impersonate / Login as Cafe */}
                               <button
                                 type="button"
@@ -1115,6 +1129,15 @@ export default function AdminPortal({ onExit, onSwitchCafe }) {
           </div>
         </div>
       )}
+
+      {/* =================================================================== */}
+      {/* ADMIN MENU & INVENTORY MANAGER MODAL (ANY USER ACCOUNT)             */}
+      {/* =================================================================== */}
+      <AdminCatalogModal
+        isOpen={Boolean(catalogUser)}
+        onClose={() => setCatalogUser(null)}
+        targetUser={catalogUser}
+      />
 
     </div>
   );

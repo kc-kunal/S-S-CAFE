@@ -19,10 +19,15 @@ import {
   RefreshCw,
   ShoppingBag
 } from 'lucide-react';
-import { findSuggestedRecipeForItem } from '../utils/storage';
+import { findSuggestedRecipeForItem, SS_CAFE_FULL_MENU } from '../utils/storage';
 
 // Preset Category Packs
 const PRESET_CAFE_PACKS = {
+  ss_cafe_full: {
+    title: '☕ S&S Cafe Official Full Menu (83 Items)',
+    description: 'Pizza, Burgers, Sandwich, Fries, Garlic Bread, Momos, Maggi, Cold Coffee, Shakes, Mocktails, Tea & Desserts',
+    items: SS_CAFE_FULL_MENU.map(it => ({ ...it, isVeg: true }))
+  },
   chai: {
     title: '☕ Chai & Quick Bites Cafe',
     description: 'Chai, Bun Maska, Maggi, Snacks & Beverages',

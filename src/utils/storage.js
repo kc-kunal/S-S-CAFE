@@ -2379,5 +2379,153 @@ export const removeProcurementBatchFIFO = (item, revertQty, procurementId = null
   };
 };
 
+// S&S Cafe Official Complete Menu Catalog (83 items)
+export const SS_CAFE_FULL_MENU = [
+  // PIZZA — CLASSIC & SIGNATURE
+  { name: 'Margherita Cheese Pizza', category: 'Pizza', sellingPrice: 69, unit: 'Piece', aliases: ['margrita pizza', 'margherita pizza'] },
+  { name: 'Veg Cheese Pizza', category: 'Pizza', sellingPrice: 79, unit: 'Piece', aliases: ['veg cheese pizza'] },
+  { name: 'Onion Cheese Pizza', category: 'Pizza', sellingPrice: 79, unit: 'Piece' },
+  { name: 'Schezwan Cheese Pizza', category: 'Pizza', sellingPrice: 89, unit: 'Piece', aliases: ['schzwan cheese pizza', 'schezwan cheese pizza'] },
+  { name: 'Capsicum Cheese Pizza', category: 'Pizza', sellingPrice: 89, unit: 'Piece' },
+  { name: 'Cheese Corn Pizza', category: 'Pizza', sellingPrice: 99, unit: 'Piece', aliases: ['corn cheese pizza', 'cheese corn pizza'] },
+  { name: 'Tandoori Paneer Pizza', category: 'Pizza', sellingPrice: 99, unit: 'Piece', aliases: ['tandoori paneer pizza'] },
+  { name: 'Makhni Paneer Pizza', category: 'Pizza', sellingPrice: 99, unit: 'Piece', aliases: ['makhni paneer pizza', 'makhani paneer pizza'] },
+  { name: 'Paneer Chilli Pizza', category: 'Pizza', sellingPrice: 119, unit: 'Piece' },
+
+  // BURGER
+  { name: 'Aloo Tikki Burger (Regular)', category: 'Burgers', sellingPrice: 39, unit: 'Piece', aliases: ['aloo tikki burger'] },
+  { name: 'Aloo Tikki Burger (Cheese)', category: 'Burgers', sellingPrice: 59, unit: 'Piece' },
+  { name: 'Classic Veg Burger (Regular)', category: 'Burgers', sellingPrice: 49, unit: 'Piece' },
+  { name: 'Classic Veg Burger (Cheese)', category: 'Burgers', sellingPrice: 69, unit: 'Piece' },
+  { name: 'Peri Peri Burger (Regular)', category: 'Burgers', sellingPrice: 49, unit: 'Piece' },
+  { name: 'Peri Peri Burger (Cheese)', category: 'Burgers', sellingPrice: 69, unit: 'Piece' },
+  { name: 'Tandoori Burger (Regular)', category: 'Burgers', sellingPrice: 49, unit: 'Piece' },
+  { name: 'Tandoori Burger (Cheese)', category: 'Burgers', sellingPrice: 69, unit: 'Piece' },
+  { name: 'Schezwan Burger (Regular)', category: 'Burgers', sellingPrice: 49, unit: 'Piece' },
+  { name: 'Schezwan Burger (Cheese)', category: 'Burgers', sellingPrice: 69, unit: 'Piece' },
+  { name: 'Makhani Burger (Regular)', category: 'Burgers', sellingPrice: 59, unit: 'Piece' },
+  { name: 'Makhani Burger (Cheese)', category: 'Burgers', sellingPrice: 79, unit: 'Piece' },
+
+  // SANDWICH
+  { name: 'Aloo Masala Sandwich', category: 'Sandwich', sellingPrice: 69, unit: 'Piece' },
+  { name: 'Creamy Corn Sandwich', category: 'Sandwich', sellingPrice: 69, unit: 'Piece' },
+  { name: 'Veggie Sandwich', category: 'Sandwich', sellingPrice: 79, unit: 'Piece' },
+  { name: 'Schezwan Corn Sandwich', category: 'Sandwich', sellingPrice: 89, unit: 'Piece' },
+  { name: 'Cheese Chutney Sandwich', category: 'Sandwich', sellingPrice: 89, unit: 'Piece' },
+  { name: 'Cheese Garlic Sandwich', category: 'Sandwich', sellingPrice: 89, unit: 'Piece' },
+  { name: 'Tandoori Veggie Sandwich', category: 'Sandwich', sellingPrice: 89, unit: 'Piece' },
+  { name: 'Aloo Tikki Sandwich', category: 'Sandwich', sellingPrice: 99, unit: 'Piece' },
+  { name: 'Makhani Paneer Sandwich', category: 'Sandwich', sellingPrice: 109, unit: 'Piece' },
+  { name: 'Schezwan Paneer Sandwich', category: 'Sandwich', sellingPrice: 119, unit: 'Piece' },
+  { name: 'Tandoori Paneer Sandwich', category: 'Sandwich', sellingPrice: 129, unit: 'Piece' },
+
+  // FRIES
+  { name: 'Salted Fries', category: 'Fries', sellingPrice: 59, unit: 'Plate' },
+  { name: 'Peri Peri Fries', category: 'Fries', sellingPrice: 69, unit: 'Plate' },
+  { name: 'Masala Fries', category: 'Fries', sellingPrice: 69, unit: 'Plate' },
+  { name: 'Cheese Fries', category: 'Fries', sellingPrice: 79, unit: 'Plate' },
+  { name: 'Tandoori Fries', category: 'Fries', sellingPrice: 109, unit: 'Plate' },
+  { name: 'Peri Peri Cheese Fries', category: 'Fries', sellingPrice: 109, unit: 'Plate' },
+
+  // GARLIC BREAD
+  { name: 'Classic Garlic Bread', category: 'Garlic Bread', sellingPrice: 59, unit: 'Plate' },
+  { name: 'Cheese Garlic Bread', category: 'Garlic Bread', sellingPrice: 79, unit: 'Plate' },
+  { name: 'Chilli Cheese Garlic Bread', category: 'Garlic Bread', sellingPrice: 89, unit: 'Plate' },
+  { name: 'Corn Cheese Garlic Bread', category: 'Garlic Bread', sellingPrice: 99, unit: 'Plate' },
+  { name: 'Tandoori Cheese Garlic Bread', category: 'Garlic Bread', sellingPrice: 109, unit: 'Plate' },
+  { name: 'Paneer Makhani Garlic Bread', category: 'Garlic Bread', sellingPrice: 119, unit: 'Plate' },
+
+  // MOMOS (STEAMED / FRIED)
+  { name: 'Veg Momos', category: 'Momos', sellingPrice: 60, unit: 'Plate' },
+  { name: 'Paneer Momos', category: 'Momos', sellingPrice: 70, unit: 'Plate' },
+  { name: 'Veg Cheese Momos', category: 'Momos', sellingPrice: 80, unit: 'Plate' },
+  { name: 'Cheese Corn Momos', category: 'Momos', sellingPrice: 80, unit: 'Plate' },
+
+  // MAGGI
+  { name: 'Plain Maggi', category: 'Maggi', sellingPrice: 59, unit: 'Plate' },
+  { name: 'Double Masala Maggi', category: 'Maggi', sellingPrice: 69, unit: 'Plate' },
+  { name: 'Veggie Maggi', category: 'Maggi', sellingPrice: 79, unit: 'Plate' },
+  { name: 'Cheese Maggi', category: 'Maggi', sellingPrice: 89, unit: 'Plate' },
+  { name: 'Peri Peri Maggi', category: 'Maggi', sellingPrice: 89, unit: 'Plate' },
+  { name: 'Chilli Garlic Maggi', category: 'Maggi', sellingPrice: 89, unit: 'Plate' },
+  { name: 'Chilli Garlic Cheese Maggi', category: 'Maggi', sellingPrice: 99, unit: 'Plate' },
+  { name: 'Tandoori Paneer Maggi', category: 'Maggi', sellingPrice: 109, unit: 'Plate' },
+
+  // COLD COFFEE
+  { name: 'Classic Cold Coffee', category: 'Cold Coffee', sellingPrice: 59, unit: 'Glass' },
+  { name: 'Belgian Chocolate Cold Coffee', category: 'Cold Coffee', sellingPrice: 69, unit: 'Glass' },
+  { name: 'Oreo Cold Coffee', category: 'Cold Coffee', sellingPrice: 99, unit: 'Glass' },
+  { name: 'KitKat Cold Coffee', category: 'Cold Coffee', sellingPrice: 99, unit: 'Glass' },
+
+  // SHAKES
+  { name: 'Double Chocolate Shake', category: 'Shakes', sellingPrice: 79, unit: 'Glass' },
+  { name: 'Bournvita Shake', category: 'Shakes', sellingPrice: 89, unit: 'Glass' },
+  { name: 'KitKat Shake', category: 'Shakes', sellingPrice: 99, unit: 'Glass' },
+  { name: 'Oreo Shake', category: 'Shakes', sellingPrice: 99, unit: 'Glass' },
+
+  // MOCKTAILS
+  { name: 'Banta Masala', category: 'Mocktails', sellingPrice: 49, unit: 'Glass' },
+  { name: 'Classic Mint', category: 'Mocktails', sellingPrice: 59, unit: 'Glass' },
+  { name: 'Peach Ice Tea', category: 'Mocktails', sellingPrice: 59, unit: 'Glass' },
+  { name: 'Watermelon', category: 'Mocktails', sellingPrice: 59, unit: 'Glass' },
+  { name: 'Strawberry', category: 'Mocktails', sellingPrice: 69, unit: 'Glass' },
+  { name: 'Mango Mint', category: 'Mocktails', sellingPrice: 69, unit: 'Glass' },
+  { name: 'Blue Lagoon', category: 'Mocktails', sellingPrice: 69, unit: 'Glass' },
+
+  // HOT BEVERAGES
+  { name: 'Masala Tea', category: 'Hot Beverages', sellingPrice: 20, unit: 'Cup' },
+  { name: 'Gud Tea', category: 'Hot Beverages', sellingPrice: 20, unit: 'Cup' },
+  { name: 'Black Tea', category: 'Hot Beverages', sellingPrice: 20, unit: 'Cup' },
+  { name: 'Hot Coffee', category: 'Hot Beverages', sellingPrice: 20, unit: 'Cup' },
+  { name: 'Black Coffee', category: 'Hot Beverages', sellingPrice: 20, unit: 'Cup' },
+  { name: 'Hot Chocolate Coffee', category: 'Hot Beverages', sellingPrice: 25, unit: 'Cup' },
+  { name: 'Bournvita', category: 'Hot Beverages', sellingPrice: 40, unit: 'Cup' },
+
+  // DESSERTS
+  { name: 'Plain Brownie (50g)', category: 'Desserts', sellingPrice: 49, unit: 'Piece' },
+  { name: 'Hot Chocolate Brownie', category: 'Desserts', sellingPrice: 69, unit: 'Piece' },
+  { name: 'Sizzling Brownie', category: 'Desserts', sellingPrice: 99, unit: 'Piece' },
+  { name: 'Hot Chocolate Oreo Brownie Bowl', category: 'Desserts', sellingPrice: 99, unit: 'Piece' },
+  { name: 'Hot Chocolate KitKat Brownie Bowl', category: 'Desserts', sellingPrice: 109, unit: 'Piece' }
+];
+
+/**
+ * Merge template menu items into an existing menu without overwriting existing recipes/prices.
+ */
+export const mergeCatalogMenuItems = (existingMenu = [], templateItems = SS_CAFE_FULL_MENU) => {
+  const existingNames = new Set(
+    (Array.isArray(existingMenu) ? existingMenu : []).map(m => String(m?.name || '').trim().toLowerCase())
+  );
+  const baseTs = Date.now();
+  const addedItems = [];
+
+  (Array.isArray(templateItems) ? templateItems : []).forEach((item, idx) => {
+    const norm = String(item?.name || '').trim().toLowerCase();
+    if (!norm || existingNames.has(norm)) return;
+    if (Array.isArray(item.aliases) && item.aliases.some(a => existingNames.has(String(a).toLowerCase()))) {
+      return;
+    }
+    existingNames.add(norm);
+    addedItems.push({
+      id: `item-${baseTs + idx}`,
+      name: item.name.trim(),
+      category: item.category || 'Snacks',
+      sellingPrice: Number(item.sellingPrice) || 0,
+      costPrice: Number(item.costPrice) || 0,
+      unit: item.unit || 'Piece',
+      imageUrl: item.imageUrl || '',
+      isAvailable: item.isAvailable !== false,
+      recipe: Array.isArray(item.recipe) ? item.recipe : [],
+      _syncPending: true
+    });
+  });
+
+  return {
+    addedItems,
+    mergedMenu: [...(Array.isArray(existingMenu) ? existingMenu : []), ...addedItems]
+  };
+};
+
+
 
 

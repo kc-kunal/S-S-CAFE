@@ -63,7 +63,9 @@ import {
   seedCafeData,
   hasStarterDemoItems,
   isStarterDemoMenuItem,
-  isStarterDemoInventoryItem
+  isStarterDemoInventoryItem,
+  SS_CAFE_FULL_MENU,
+  mergeCatalogMenuItems
 } from './utils/storage';
 import { isFirebaseConfigured } from './utils/firebase';
 import {
@@ -451,6 +453,39 @@ export default function App() {
     fetchAllCloudData(activeId).then((cloudData) => {
       if (cloudData) {
         applyCloudSnapshot(cloudData, activeId);
+
+        // One-time safe seed of S&S Cafe Full Menu (83 items) for kc9998008@gmail.com account
+        const isTargetSSCafe =
+          activeId === 'f1lV4SBf0uf4iKUMQTsWvQq8djG3' ||
+          String(currentCafe?.ownerEmail || '').trim().toLowerCase() === 'kc9998008@gmail.com';
+        const alreadySeeded = Boolean(
+          currentCafe?.ssCafeFullMenuAdded ||
+          localStorage.getItem('ss_cafe_full_menu_seeded_v1') === 'true'
+        );
+
+        if (isTargetSSCafe && !alreadySeeded) {
+          const baseMenu = (cloudData.menu && cloudData.menu.length > 0)
+            ? cloudData.menu
+            : (getStoredMenu(activeId) || []);
+          const { addedItems, mergedMenu } = mergeCatalogMenuItems(baseMenu, SS_CAFE_FULL_MENU);
+          localStorage.setItem('ss_cafe_full_menu_seeded_v1', 'true');
+          setCleanSlateMarker(activeId, true);
+          setIsCleanSlate(true);
+
+          if (addedItems.length > 0) {
+            saveStoredMenu(mergedMenu, activeId);
+            setMenuItems(mergedMenu);
+            syncCloudMenu(addedItems, activeId);
+            showToast(`✅ S&S Cafe ke ${addedItems.length} menu items account me add & sync ho gaye!`);
+          }
+
+          if (currentCafe) {
+            const updatedCafe = { ...currentCafe, ssCafeFullMenuAdded: true, isCleanSlate: true };
+            setCurrentCafe(updatedCafe);
+            setLocalActiveCafe(updatedCafe);
+            updateCafeDetails(activeId, { ssCafeFullMenuAdded: true, isCleanSlate: true }).catch(() => {});
+          }
+        }
       }
     });
 
