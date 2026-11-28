@@ -71,8 +71,12 @@ export default function DiningManager({
       const count = Math.min(Math.max(1, Number(tableCount) || 1), 30);
       const results = [];
 
+      const cafeQuery = currentCafe?.cafeId && currentCafe.cafeId !== 'default'
+        ? `&cafe=${encodeURIComponent(currentCafe.cafeId)}`
+        : '';
+
       for (let i = 1; i <= count; i++) {
-        const orderUrl = `${qrBaseUrl.replace(/\/$/, '')}/?table=${i}`;
+        const orderUrl = `${qrBaseUrl.replace(/\/$/, '')}/?table=${i}${cafeQuery}`;
         try {
           const dataUrl = await QRCode.toDataURL(orderUrl, {
             width: 320,
@@ -103,17 +107,19 @@ export default function DiningManager({
     return () => {
       isCancelled = true;
     };
-  }, [tableCount, qrBaseUrl]);
+  }, [tableCount, qrBaseUrl, currentCafe?.cafeId]);
 
-  // Filtered orders
+  // Filtered orders (newest first)
   const filteredOrders = useMemo(() => {
-    return diningOrders.filter(order => {
-      if (statusFilter === 'active') {
-        return order.status === 'pending' || order.status === 'preparing' || order.status === 'served';
-      }
-      if (statusFilter === 'all') return true;
-      return order.status === statusFilter;
-    });
+    return diningOrders
+      .filter(order => {
+        if (statusFilter === 'active') {
+          return order.status === 'pending' || order.status === 'preparing' || order.status === 'served';
+        }
+        if (statusFilter === 'all') return true;
+        return order.status === statusFilter;
+      })
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   }, [diningOrders, statusFilter]);
 
   // Active orders counts & revenue for badges & KPI ribbon

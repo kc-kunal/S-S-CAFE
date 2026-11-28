@@ -12,7 +12,8 @@ import {
   Unlock,
   User,
   Menu,
-  X
+  X,
+  UtensilsCrossed
 } from 'lucide-react';
 import BrandLogo from './BrandLogo';
 
@@ -22,6 +23,8 @@ export default function Navbar({
   isDemoMode = false,
   isSidebarOpen = false,
   onToggleSidebar,
+  pendingDiningCount = 0,
+  onOpenDiningTab,
   onOpenAuthModal,
   onOpenCafeProfileModal,
   onOpenProfilePage,
@@ -148,8 +151,20 @@ export default function Navbar({
           </div>
         </div>
 
-        {/* Clean Header Right: Staff Toggle + Profile Dropdown */}
+        {/* Clean Header Right: Live Dine-In Alert + Staff Toggle + Profile Dropdown + Menu */}
         <div className="flex items-center space-x-2 sm:space-x-3 shrink-0">
+
+          {pendingDiningCount > 0 && onOpenDiningTab && (
+            <button
+              type="button"
+              onClick={onOpenDiningTab}
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-xs font-black bg-amber-500 hover:bg-amber-400 text-slate-950 border border-amber-300 shadow-lg shadow-amber-500/25 cursor-pointer animate-pulse"
+              title="Naya QR Dine-In Order aaya hai — click karein"
+            >
+              <UtensilsCrossed className="w-3.5 h-3.5" />
+              <span>{pendingDiningCount} Table Order</span>
+            </button>
+          )}
 
           {/* 🔒 Staff Mode / Owner Mode Toggle */}
           <button

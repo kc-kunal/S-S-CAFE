@@ -88,6 +88,7 @@ import {
   deleteSingleInventory,
   deleteSingleMenuItem,
   fetchAllCloudData,
+  fetchCloudCafeProfile,
   subscribeToCloudData,
   mergeCloudAndLocal,
   wipeCloudTenantCollections,
@@ -120,6 +121,23 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState(null);
   const [isDemoMode, setIsDemoMode] = useState(false);
   const [currentCafe, setCurrentCafe] = useState(() => {
+    // If opened via QR table link (?table=X&cafe=CAFE_ID), bind immediately to that cafe tenant
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const urlTable = params.get('table');
+      const urlCafe = params.get('cafe');
+      if (urlTable && urlCafe) {
+        return {
+          cafeId: urlCafe,
+          cafeName: 'S&S Cafe',
+          ownerName: 'Owner',
+          city: '',
+          role: 'owner',
+          businessType: 'cafe'
+        };
+      }
+    } catch (e) {}
+
     const local = getLocalActiveCafe();
     if (local) {
       const isKc = (local.ownerEmail || '').toLowerCase() === 'kc@gmail.com' || local.cafeId === 'cafe_kc_hotel';
@@ -365,6 +383,8 @@ export default function App() {
     saveStored(finalItems, activeId);
   };
 
+  const sortDiningDesc = (list) => [...list].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+
   const applyCloudSnapshot = (cloudData, activeId) => {
     if (!cloudData) return;
     applyCloudCollection({ colKey: COLLECTIONS.MENU, cloudItems: cloudData.menu, getStored: getStoredMenu, saveStored: saveStoredMenu, setState: setMenuItems, activeId });
@@ -373,7 +393,7 @@ export default function App() {
     applyCloudCollection({ colKey: COLLECTIONS.PROCUREMENT, cloudItems: cloudData.procurement, getStored: getStoredProcurement, saveStored: saveStoredProcurement, setState: setProcurementLogs, activeId });
     applyCloudCollection({ colKey: COLLECTIONS.EXPENSES, cloudItems: cloudData.expenses, getStored: getStoredExpenses, saveStored: saveStoredExpenses, setState: setExpenses, activeId });
     applyCloudCollection({ colKey: COLLECTIONS.WASTAGE, cloudItems: cloudData.wastage, getStored: getStoredWastage, saveStored: saveStoredWastage, setState: setWastageLogs, activeId });
-    applyCloudCollection({ colKey: COLLECTIONS.DINING_ORDERS, cloudItems: cloudData.diningOrders, getStored: getStoredDiningOrders, saveStored: saveStoredDiningOrders, setState: setDiningOrders, activeId });
+    applyCloudCollection({ colKey: COLLECTIONS.DINING_ORDERS, cloudItems: cloudData.diningOrders, getStored: getStoredDiningOrders, saveStored: saveStoredDiningOrders, setState: setDiningOrders, activeId, sortFn: sortDiningDesc });
   };
 
   // Helper to load and consolidate data for a specific cafe tenant
@@ -446,7 +466,17 @@ export default function App() {
       } else if (!user) {
         const urlCafe = getInitialCafeParam();
         if (urlCafe) {
+          setCurrentCafe(prev => (
+            prev?.cafeId === urlCafe
+              ? prev
+              : { cafeId: urlCafe, cafeName: prev?.cafeName || 'S&S Cafe', ownerName: 'Owner', role: 'owner', businessType: 'cafe' }
+          ));
           loadCafeData(urlCafe);
+          fetchCloudCafeProfile(urlCafe).then((profile) => {
+            if (profile) {
+              setCurrentCafe(prev => (prev?.cafeId === urlCafe ? { ...prev, ...profile } : prev));
+            }
+          });
         } else {
           loadCafeData(currentCafe?.cafeId || 'default');
         }
@@ -480,7 +510,7 @@ export default function App() {
           localStorage.getItem('ss_cafe_full_menu_seeded_v1') === 'true'
         );
 
-        if (isTargetSSCafe && !alreadySeeded) {
+        if (currentUser && isTargetSSCafe && !alreadySeeded) {
           const baseMenu = (cloudData.menu && cloudData.menu.length > 0)
             ? cloudData.menu
             : (getStoredMenu(activeId) || []);
@@ -1723,16 +1753,18 @@ export default function App() {
 
   // 🛎️ Dine-In Order Handlers
   const handleCustomerPlaceOrder = async (newOrder) => {
-    const activeId = currentCafe?.cafeId || 'default';
-    const pendingOrder = { ...newOrder, _syncPending: true };
+    const activeId = getInitialCafeParam() || currentCafe?.cafeId || 'default';
+    const pendingOrder = { ...newOrder, cafeId: activeId, _syncPending: true };
     const updated = [pendingOrder, ...diningOrders];
     setDiningOrders(updated);
     saveStoredDiningOrders(updated, activeId);
 
     if (isFirebaseConfigured()) {
-      syncSingleDiningOrder(pendingOrder, activeId).then((ok) => {
-        markItemsSynced(setDiningOrders, saveStoredDiningOrders, activeId, new Set([String(pendingOrder.id)]), ok, 'dining order');
-      });
+      const ok = await syncSingleDiningOrder(pendingOrder, activeId);
+      markItemsSynced(setDiningOrders, saveStoredDiningOrders, activeId, new Set([String(pendingOrder.id)]), ok, 'dining order');
+      if (!ok && isCustomerMode) {
+        throw new Error('Cloud sync blocked or offline. Please inform counter staff!');
+      }
     }
 
     // Silent instant Telegram Bot Notification to Cafe Owner
@@ -1978,6 +2010,8 @@ export default function App() {
         isDemoMode={isDemoMode}
         isSidebarOpen={isSidebarOpen}
         onToggleSidebar={handleToggleSidebar}
+        pendingDiningCount={diningOrders.filter(o => o.status === 'pending' || o.status === 'preparing').length}
+        onOpenDiningTab={() => handleTabClick('dining')}
         onOpenAuthModal={(tab = 'signup') => {
           setAuthModalTab(tab);
           setIsAuthModalOpen(true);

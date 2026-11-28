@@ -40,6 +40,17 @@ export const getScopedDocRef = (db, collectionKey, id, cafeId = getCurrentCafeId
   return doc(db, collectionKey, String(id));
 };
 
+export const fetchCloudCafeProfile = async (cafeId) => {
+  const db = getFirebaseDb();
+  if (!db || !cafeId || cafeId === 'default') return null;
+  try {
+    const snap = await getDoc(doc(db, 'cafes', cafeId));
+    return snap.exists() ? { ...snap.data(), cafeId: snap.id } : null;
+  } catch (e) {
+    return null;
+  }
+};
+
 // Helper to recursively strip undefined properties and local-only sync flags before writing to Firestore
 export const sanitizeFirestoreData = (data) => {
   if (data === undefined) return null;
