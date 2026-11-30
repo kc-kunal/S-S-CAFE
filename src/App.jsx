@@ -2208,7 +2208,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-100/70 text-slate-900 font-sans selection:bg-amber-200 selection:text-amber-900 overflow-x-clip">
+    <div className="min-h-screen flex flex-col bg-[#F5F3ED] text-[#293B35] font-sans selection:bg-[#C6D3C0] selection:text-[#293B35] overflow-x-clip">
 
       {/* Toast Notification */}
       {toast && (

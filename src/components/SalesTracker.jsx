@@ -301,27 +301,32 @@ export default function SalesTracker({
   const [sessionPunchedOrders, setSessionPunchedOrders] = useState([]);
 
   // 🎨 Dynamic theme colors for payment channels (Cash=Green, UPI=Sky Blue, Khata=Amber, Swiggy=Orange, Zomato=Red)
-  // 🎨 Custom Soft Theme (#8c8ae3) with Off-White Background
+  // 🎨 Custom Color Palette:
+  // --color-ivory: #F5F3ED (Clean, warm paper background)
+  // --color-sand:  #EAE9DF (Muted parchment for light card contrast)
+  // --color-sage:  #C6D3C0 (Soft sage accent)
+  // --color-olive: #849681 (Muted natural olive for metadata)
+  // --color-pine:  #293B35 (Deep forest green for text & contrast)
   const currentTheme = useMemo(() => {
     return {
-      id: 'soft-periwinkle',
-      name: 'Soft Lavender Theme',
-      tabActive: 'bg-[#8c8ae3] text-white shadow-sm font-black',
-      tabIcon: 'bg-[#8c8ae3] text-white',
-      tabBadge: 'bg-[#f1f0fc] text-[#5754c7] border-[#d4d3f7]',
-      cartQtyPill: 'bg-[#8c8ae3] text-white',
-      pillActive: 'bg-[#8c8ae3] text-white shadow-xs',
-      dot: 'bg-[#8c8ae3]',
-      cardActive: 'bg-[#f5f4fd] border-[#8c8ae3] ring-2 ring-[#8c8ae3]/30 shadow-xs',
-      inCartBadge: 'bg-[#8c8ae3] text-white',
-      addBtn: 'bg-[#8c8ae3] hover:bg-[#7875dc] text-white shadow-xs',
-      padIcon: 'bg-[#8c8ae3] text-white',
-      padBadge: 'bg-[#f1f0fc] text-[#4a47b8] border-[#d4d3f7]',
-      padQtyBtn: 'bg-[#f1f0fc] hover:bg-[#e4e2fa] text-[#4a47b8] border border-[#d4d3f7]',
-      totalText: 'text-[#4a47b8] font-black',
-      punchBtn: 'bg-[#8c8ae3] hover:bg-[#7875dc] text-white shadow-sm shadow-[#8c8ae3]/25 active:scale-98',
-      emptyIconText: 'text-[#8c8ae3]',
-      focusRing: 'focus:ring-[#8c8ae3]/30'
+      id: 'nature-pine-palette',
+      name: 'Pine & Ivory Nature Palette',
+      tabActive: 'bg-[#293B35] text-[#F5F3ED] shadow-sm font-black',
+      tabIcon: 'bg-[#293B35] text-[#F5F3ED]',
+      tabBadge: 'bg-[#EAE9DF] text-[#293B35] border-[#C6D3C0]',
+      cartQtyPill: 'bg-[#293B35] text-[#F5F3ED]',
+      pillActive: 'bg-[#293B35] text-[#F5F3ED] shadow-xs',
+      dot: 'bg-[#849681]',
+      cardActive: 'bg-[#EAE9DF]/70 border-[#849681] ring-2 ring-[#C6D3C0] shadow-xs',
+      inCartBadge: 'bg-[#C6D3C0] text-[#293B35]',
+      addBtn: 'bg-[#293B35] hover:bg-[#1e2e29] text-white shadow-xs',
+      padIcon: 'bg-[#293B35] text-[#F5F3ED]',
+      padBadge: 'bg-[#EAE9DF] text-[#293B35] border-[#C6D3C0]',
+      padQtyBtn: 'bg-[#EAE9DF] hover:bg-[#C6D3C0] text-[#293B35] border border-[#C6D3C0]',
+      totalText: 'text-[#293B35] font-black',
+      punchBtn: 'bg-[#293B35] hover:bg-[#1e2e29] text-white shadow-sm shadow-[#293B35]/25 active:scale-98',
+      emptyIconText: 'text-[#849681]',
+      focusRing: 'focus:ring-[#C6D3C0]'
     };
   }, []);
 
@@ -1237,7 +1242,7 @@ export default function SalesTracker({
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
       
       {/* ⚡ UNIFIED STREAMLINED POS MENU STATION (Left 9 cols — ~75% / 70% width) */}
-      <div id="pos-order-punch-station" className="lg:col-span-9 xl:col-span-9 2xl:col-span-9 bg-[#fafaf8] rounded-2xl border border-stone-200/90 shadow-2xs p-2.5 sm:p-3 space-y-2.5 scroll-mt-4">
+      <div id="pos-order-punch-station" className="lg:col-span-9 xl:col-span-9 2xl:col-span-9 bg-[#F5F3ED] rounded-2xl border border-[#EAE9DF] shadow-2xs p-2.5 sm:p-3 space-y-2.5 scroll-mt-4">
             
             {/* Search & Category Pills + Date */}
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
@@ -1251,7 +1256,7 @@ export default function SalesTracker({
                     className={`px-2.5 py-1 rounded-full text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
                       selectedCategory === cat
                         ? currentTheme.pillActive
-                        : 'bg-white border border-stone-200/80 text-stone-600 hover:bg-stone-100/70'
+                        : 'bg-white border border-[#EAE9DF] text-[#849681] hover:bg-[#EAE9DF]/60 hover:text-[#293B35]'
                     }`}
                   >
                     {cat}
@@ -1262,22 +1267,22 @@ export default function SalesTracker({
               {/* POS Menu Search & Date Picker */}
               <div className="flex items-center gap-2 shrink-0">
                 <div className="w-full sm:w-48 relative">
-                  <Search className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 top-2" />
+                  <Search className="w-3.5 h-3.5 text-[#849681] absolute left-2.5 top-2" />
                   <input
                     type="text"
                     placeholder="Search dish to add..."
                     value={posSearch}
                     onChange={(e) => setPosSearch(e.target.value)}
-                    className="w-full pl-8 pr-2.5 py-1.5 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-[#8c8ae3]/30 font-medium"
+                    className="w-full pl-8 pr-2.5 py-1.5 bg-white border border-[#EAE9DF] rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-[#C6D3C0] focus:border-[#849681] text-[#293B35] font-medium"
                   />
                 </div>
-                <div className="flex items-center gap-1 bg-white px-2 py-1 rounded-lg border border-stone-200 text-xs font-bold text-stone-700 shrink-0 shadow-2xs">
-                  <span className="text-[10px] uppercase text-stone-400 font-extrabold">Date:</span>
+                <div className="flex items-center gap-1 bg-white px-2 py-1 rounded-lg border border-[#EAE9DF] text-xs font-bold text-[#293B35] shrink-0 shadow-2xs">
+                  <span className="text-[10px] uppercase text-[#849681] font-extrabold">Date:</span>
                   <input
                     type="date"
                     value={saleDate}
                     onChange={(e) => handleSaleDateChange(e.target.value)}
-                    className="bg-transparent text-xs font-bold text-stone-800 focus:outline-none cursor-pointer"
+                    className="bg-transparent text-xs font-bold text-[#293B35] focus:outline-none cursor-pointer"
                   />
                 </div>
               </div>
@@ -1341,16 +1346,16 @@ export default function SalesTracker({
                                     : 'bg-amber-50/25 hover:bg-amber-100/40 border-amber-300 hover:border-amber-400 shadow-2xs hover:shadow-xs active:scale-[0.98]'
                                   : inCartQty > 0
                                   ? currentTheme.cardActive
-                                  : 'bg-white hover:bg-[#f5f4fd] border-stone-200/90 hover:border-[#8c8ae3] shadow-2xs hover:shadow-xs active:scale-[0.98]'
+                                  : 'bg-white hover:bg-[#EAE9DF]/50 border-[#EAE9DF] hover:border-[#849681] shadow-2xs hover:shadow-xs active:scale-[0.98]'
                               }`}
                             >
                               {/* Top: Name & Price */}
                               <div>
                                 <div className="flex items-start justify-between gap-1.5">
-                                  <h5 className="text-[11px] sm:text-xs font-bold text-stone-900 break-words leading-snug group-hover:text-[#4a47b8]" title={item.name}>
+                                  <h5 className="text-[11px] sm:text-xs font-bold text-[#293B35] break-words leading-snug group-hover:text-[#293B35]" title={item.name}>
                                     {item.name}
                                   </h5>
-                                  <span className="text-[11px] sm:text-xs font-black text-stone-900 shrink-0">
+                                  <span className="text-[11px] sm:text-xs font-black text-[#293B35] shrink-0">
                                     ₹{item.sellingPrice}
                                   </span>
                                 </div>
@@ -1429,7 +1434,7 @@ export default function SalesTracker({
                                         else handleAddToOnlineCart(item, 5);
                                       }}
                                       disabled={item.isAvailable === false}
-                                      className="px-1.5 py-1 bg-stone-100 hover:bg-amber-100 text-stone-800 border border-stone-200 rounded-lg text-[10px] font-bold cursor-pointer active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+                                      className="px-1.5 py-1 bg-[#EAE9DF] hover:bg-[#C6D3C0] text-[#293B35] border border-[#C6D3C0] rounded-lg text-[10px] font-bold cursor-pointer active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
                                       title="Add 5"
                                     >
                                       +5
@@ -1463,7 +1468,7 @@ export default function SalesTracker({
                                         else handleAddToOnlineCart(item, 5);
                                       }}
                                       disabled={item.isAvailable === false}
-                                      className="px-1.5 py-1 bg-stone-100 hover:bg-amber-100 text-stone-800 border border-stone-200 rounded-lg text-[10px] font-bold cursor-pointer active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+                                      className="px-1.5 py-1 bg-[#EAE9DF] hover:bg-[#C6D3C0] text-[#293B35] border border-[#C6D3C0] rounded-lg text-[10px] font-bold cursor-pointer active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
                                       title="Quick Add 5"
                                     >
                                       +5
@@ -1484,17 +1489,17 @@ export default function SalesTracker({
           </div>
 
           {/* RIGHT COLUMN: LIVE ORDER PAD & CART (Compact 3 cols) — 100% STICKY / PINNED */}
-          <div className="lg:col-span-3 xl:col-span-3 2xl:col-span-3 lg:row-span-2 p-2.5 sm:p-3 bg-[#fafaf8] flex flex-col justify-between lg:sticky lg:top-20 lg:self-start h-auto lg:h-[calc(100vh-5.5rem)] rounded-2xl border border-stone-200/90 shadow-2xs overflow-hidden">
+          <div className="lg:col-span-3 xl:col-span-3 2xl:col-span-3 lg:row-span-2 p-2.5 sm:p-3 bg-[#F5F3ED] flex flex-col justify-between lg:sticky lg:top-20 lg:self-start h-auto lg:h-[calc(100vh-5.5rem)] rounded-2xl border border-[#EAE9DF] shadow-2xs overflow-hidden">
             
-            {/* 🛵 Quick Channel Switcher (Counter vs Swiggy vs Zomato) — Unified #8c8ae3 */}
-            <div className="grid grid-cols-3 gap-1 p-1 bg-stone-200/60 rounded-xl mb-2 shrink-0">
+            {/* 🛵 Quick Channel Switcher (Counter vs Swiggy vs Zomato) — Nature Palette */}
+            <div className="grid grid-cols-3 gap-1 p-1 bg-[#EAE9DF] rounded-xl mb-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setPunchTab('counter')}
                 className={`py-1.5 px-1 rounded-lg text-[11px] font-bold transition-all flex items-center justify-center gap-1 cursor-pointer ${
                   punchTab === 'counter'
-                    ? 'bg-[#8c8ae3] text-white shadow-xs font-black'
-                    : 'text-stone-600 hover:text-stone-900 hover:bg-white/80'
+                    ? 'bg-[#293B35] text-[#F5F3ED] shadow-xs font-black'
+                    : 'text-[#849681] hover:text-[#293B35] hover:bg-[#F5F3ED]'
                 }`}
               >
                 <Banknote className="w-3 h-3" />
@@ -1511,8 +1516,8 @@ export default function SalesTracker({
                 }}
                 className={`py-1.5 px-1 rounded-lg text-[11px] font-bold transition-all flex items-center justify-center gap-1 cursor-pointer ${
                   punchTab === 'online' && onlinePlatform === 'Swiggy'
-                    ? 'bg-[#8c8ae3] text-white shadow-xs font-black'
-                    : 'text-stone-600 hover:text-stone-900 hover:bg-white/80'
+                    ? 'bg-[#293B35] text-[#F5F3ED] shadow-xs font-black'
+                    : 'text-[#849681] hover:text-[#293B35] hover:bg-[#F5F3ED]'
                 }`}
               >
                 <Bike className="w-3 h-3" />
@@ -1529,8 +1534,8 @@ export default function SalesTracker({
                 }}
                 className={`py-1.5 px-1 rounded-lg text-[11px] font-bold transition-all flex items-center justify-center gap-1 cursor-pointer ${
                   punchTab === 'online' && onlinePlatform === 'Zomato'
-                    ? 'bg-[#8c8ae3] text-white shadow-xs font-black'
-                    : 'text-stone-600 hover:text-stone-900 hover:bg-white/80'
+                    ? 'bg-[#293B35] text-[#F5F3ED] shadow-xs font-black'
+                    : 'text-[#849681] hover:text-[#293B35] hover:bg-[#F5F3ED]'
                 }`}
               >
                 <Bike className="w-3 h-3" />
@@ -1601,8 +1606,8 @@ export default function SalesTracker({
                         onClick={() => setCounterPaymentMode('Cash')}
                         className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
                           counterPaymentMode === 'Cash'
-                            ? 'bg-[#8c8ae3] text-white shadow-xs font-black'
-                            : 'bg-white text-stone-600 hover:bg-stone-50 border border-stone-200'
+                            ? 'bg-[#293B35] text-[#F5F3ED] shadow-xs font-black'
+                            : 'bg-white text-[#849681] hover:bg-[#EAE9DF]/50 hover:text-[#293B35] border border-[#EAE9DF]'
                         }`}
                       >
                         <Banknote className="w-3 h-3" />
@@ -1613,8 +1618,8 @@ export default function SalesTracker({
                         onClick={() => setCounterPaymentMode('Online')}
                         className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
                           counterPaymentMode === 'Online'
-                            ? 'bg-[#8c8ae3] text-white shadow-xs font-black'
-                            : 'bg-white text-stone-600 hover:bg-stone-50 border border-stone-200'
+                            ? 'bg-[#293B35] text-[#F5F3ED] shadow-xs font-black'
+                            : 'bg-white text-[#849681] hover:bg-[#EAE9DF]/50 hover:text-[#293B35] border border-[#EAE9DF]'
                         }`}
                       >
                         <Smartphone className="w-3 h-3" />
@@ -1625,8 +1630,8 @@ export default function SalesTracker({
                         onClick={() => setCounterPaymentMode('Khata')}
                         className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
                           counterPaymentMode === 'Khata'
-                            ? 'bg-[#8c8ae3] text-white shadow-xs font-black'
-                            : 'bg-white text-stone-600 hover:bg-stone-50 border border-stone-200'
+                            ? 'bg-[#293B35] text-[#F5F3ED] shadow-xs font-black'
+                            : 'bg-white text-[#849681] hover:bg-[#EAE9DF]/50 hover:text-[#293B35] border border-[#EAE9DF]'
                         }`}
                       >
                         <BookOpen className="w-3 h-3" />
@@ -1860,10 +1865,10 @@ export default function SalesTracker({
                           type="button"
                           onClick={() => handlePunchCounterOrder(false)}
                           disabled={counterTotalUnits === 0}
-                          className="w-full py-2 px-3 bg-[#8c8ae3] hover:bg-[#7875dc] text-white rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 shadow-sm shadow-[#8c8ae3]/25 active:scale-98 cursor-pointer disabled:opacity-40"
+                          className="w-full py-2 px-3 bg-[#293B35] hover:bg-[#1e2e29] text-white rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 shadow-sm shadow-[#293B35]/25 active:scale-98 cursor-pointer disabled:opacity-40"
                           title="Save changes to active running order under same token"
                         >
-                          <CheckCircle2 className="w-3.5 h-3.5 text-white/90" />
+                          <CheckCircle2 className="w-3.5 h-3.5 text-[#C6D3C0]" />
                           <span>💾 Update Active Order ({editingOrderInfo.token})</span>
                         </button>
 
@@ -1871,10 +1876,10 @@ export default function SalesTracker({
                           type="button"
                           onClick={() => handlePunchCounterOrder(true)}
                           disabled={counterTotalUnits === 0}
-                          className="w-full py-1.5 px-3 bg-stone-900 hover:bg-stone-800 text-white rounded-lg text-xs font-black transition-all flex items-center justify-center gap-1.5 shadow-xs active:scale-98 cursor-pointer disabled:opacity-40"
+                          className="w-full py-1.5 px-3 bg-[#849681] hover:bg-[#748671] text-white rounded-lg text-xs font-black transition-all flex items-center justify-center gap-1.5 shadow-xs active:scale-98 cursor-pointer disabled:opacity-40"
                           title="Save changes, complete order and print thermal bill"
                         >
-                          <Printer className="w-3.5 h-3.5 text-stone-300" />
+                          <Printer className="w-3.5 h-3.5 text-[#EAE9DF]" />
                           <span>🖨️ Complete & Print Bill (₹{counterFinalBill})</span>
                         </button>
                       </>
@@ -1887,11 +1892,11 @@ export default function SalesTracker({
                           className={`w-full py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
                             counterTotalUnits === 0
                               ? 'bg-stone-200 text-stone-400 border border-stone-300 cursor-not-allowed'
-                              : 'bg-[#8c8ae3] hover:bg-[#7875dc] text-white shadow-sm shadow-[#8c8ae3]/25 active:scale-98'
+                              : 'bg-[#293B35] hover:bg-[#1e2e29] text-white shadow-sm shadow-[#293B35]/25 active:scale-98'
                           }`}
                           title="Punch to Active Orders list (Customer sitting or running order)"
                         >
-                          <Zap className="w-3.5 h-3.5 fill-current text-white/90" />
+                          <Zap className="w-3.5 h-3.5 fill-current text-[#C6D3C0]" />
                           <span>Punch to Active Orders (₹{counterFinalBill})</span>
                         </button>
 
@@ -1899,10 +1904,10 @@ export default function SalesTracker({
                           type="button"
                           onClick={() => handlePunchCounterOrder(true)}
                           disabled={counterTotalUnits === 0}
-                          className="w-full py-1.5 px-3 bg-stone-900 hover:bg-stone-800 text-white rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-xs active:scale-98 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                          className="w-full py-1.5 px-3 bg-[#849681] hover:bg-[#748671] text-white rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-xs active:scale-98 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                           title="Punch Order aur Thermal Printer par Bill Print Karein (Complete & Close)"
                         >
-                          <Printer className="w-3 h-3 text-stone-300" />
+                          <Printer className="w-3 h-3 text-[#EAE9DF]" />
                           <span>Punch & Print Bill (Complete)</span>
                         </button>
                       </>
@@ -2193,37 +2198,37 @@ export default function SalesTracker({
 
           {/* LIVE SESSION PUNCH HISTORY RIBBON (CONFIRMATION TRAY - Left 9 cols) */}
           {sessionPunchedOrders.length > 0 && (
-            <div className="lg:col-span-9 xl:col-span-9 2xl:col-span-9 bg-stone-900 text-stone-200 px-4 py-3 rounded-2xl border border-stone-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 shadow-sm">
+            <div className="lg:col-span-9 xl:col-span-9 2xl:col-span-9 bg-[#293B35] text-[#F5F3ED] px-4 py-3 rounded-2xl border border-[#849681]/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 shadow-sm">
               <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
-                <span className="text-xs font-bold text-amber-200">Just Punched In This Session:</span>
+                <Sparkles className="w-4 h-4 text-[#C6D3C0] shrink-0" />
+                <span className="text-xs font-bold text-[#EAE9DF]">Just Punched In This Session:</span>
               </div>
               <div className="flex items-center gap-2 overflow-x-auto w-full sm:w-auto scrollbar-none pb-1 sm:pb-0">
                 {sessionPunchedOrders.slice(0, 4).map((ord) => {
-                  let badgeColor = 'text-emerald-400 border-emerald-500/30';
-                  if (ord.channel === 'Counter UPI') badgeColor = 'text-sky-400 border-sky-500/30';
-                  else if (ord.channel === 'Swiggy') badgeColor = 'text-orange-400 border-orange-500/30';
-                  else if (ord.channel === 'Zomato') badgeColor = 'text-rose-400 border-rose-500/30';
+                  let badgeColor = 'text-[#C6D3C0] border-[#849681]/40';
+                  if (ord.channel === 'Counter UPI') badgeColor = 'text-sky-300 border-sky-500/30';
+                  else if (ord.channel === 'Swiggy') badgeColor = 'text-orange-300 border-orange-500/30';
+                  else if (ord.channel === 'Zomato') badgeColor = 'text-rose-300 border-rose-500/30';
 
                   return (
                     <div 
                       key={ord.id} 
-                      className={`bg-stone-800 px-2.5 py-1 rounded-xl text-[11px] font-semibold border ${badgeColor} flex items-center gap-2 shrink-0 shadow-2xs`}
+                      className={`bg-[#1e2e29] px-2.5 py-1 rounded-xl text-[11px] font-semibold border ${badgeColor} flex items-center gap-2 shrink-0 shadow-2xs`}
                     >
-                      <span className="font-extrabold text-amber-400">{ord.token}</span>
-                      <span className="text-stone-400">({ord.channel})</span>
+                      <span className="font-extrabold text-[#C6D3C0]">{ord.token}</span>
+                      <span className="text-[#849681]">({ord.channel})</span>
                       <span className="text-white font-bold">₹{ord.bill}</span>
-                      <span className="text-stone-300 text-[10px]">✓ {ord.itemsCount} items</span>
+                      <span className="text-[#EAE9DF] text-[10px]">✓ {ord.itemsCount} items</span>
                       <button
                         type="button"
                         onClick={() => onOpenReceiptPrinter && onOpenReceiptPrinter(ord, 'bill')}
-                        className="px-1.5 py-0.5 bg-amber-500/20 hover:bg-amber-500/40 text-amber-300 rounded-md text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-colors border border-amber-500/30"
+                        className="px-1.5 py-0.5 bg-[#849681]/30 hover:bg-[#849681]/50 text-[#F5F3ED] rounded-md text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-colors border border-[#849681]/40"
                         title="Thermal Bill Print Karein (58mm / 80mm)"
                       >
                         <Printer className="w-2.5 h-2.5" />
                         <span>Print</span>
                       </button>
-                      <span className="text-stone-500 text-[10px]">{ord.time}</span>
+                      <span className="text-[#849681] text-[10px]">{ord.time}</span>
                     </div>
                   );
                 })}
@@ -2232,22 +2237,22 @@ export default function SalesTracker({
           )}
 
           {/* 📜 SALES LOGS & TOKEN ORDERS HISTORY (Left 9 cols — ~75% / 70% width) */}
-          <div className="lg:col-span-9 xl:col-span-9 2xl:col-span-9 bg-[#fafaf8] rounded-2xl border border-stone-200/90 p-4 sm:p-6 shadow-2xs space-y-4">
+          <div className="lg:col-span-9 xl:col-span-9 2xl:col-span-9 bg-[#F5F3ED] rounded-2xl border border-[#EAE9DF] p-4 sm:p-6 shadow-2xs space-y-4">
         
         {/* Header & View Mode Switcher */}
-        <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 border-b border-stone-200/80 pb-4">
+        <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 border-b border-[#EAE9DF] pb-4">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-2xl bg-[#f1f0fc] text-[#5754c7] flex items-center justify-center font-bold">
+            <div className="w-9 h-9 rounded-2xl bg-[#EAE9DF] text-[#293B35] flex items-center justify-center font-bold">
               <Clock className="w-4 h-4" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-sm sm:text-base font-bold text-stone-900">Order & Sales History</h3>
-                <span className="text-xs bg-white text-stone-700 px-2.5 py-0.5 rounded-full font-bold border border-stone-200">
+                <h3 className="text-sm sm:text-base font-bold text-[#293B35]">Order & Sales History</h3>
+                <span className="text-xs bg-white text-[#293B35] px-2.5 py-0.5 rounded-full font-bold border border-[#EAE9DF]">
                   {groupedTokenOrders.length} Token Orders • {totalFilteredUnits} Items
                 </span>
               </div>
-              <p className="text-[11px] text-stone-500">
+              <p className="text-[11px] text-[#849681]">
                 Har token order ke items aur punch hone ka exact time
               </p>
             </div>
@@ -2301,18 +2306,18 @@ export default function SalesTracker({
               onClick={() => setOrderStatusTab('active')}
               className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-2 ${
                 orderStatusTab === 'active'
-                  ? 'bg-[#8c8ae3] text-white shadow-xs ring-2 ring-[#8c8ae3]/30'
-                  : 'bg-white border border-stone-200 text-stone-700 hover:bg-stone-50'
+                  ? 'bg-[#293B35] text-[#F5F3ED] shadow-xs ring-2 ring-[#C6D3C0]'
+                  : 'bg-white border border-[#EAE9DF] text-[#849681] hover:bg-[#EAE9DF]/60 hover:text-[#293B35]'
               }`}
               title="Currently Running / Unbilled Active Orders"
             >
               <span className="relative flex h-2 w-2">
-                <span className={`${orderStatusTab === 'active' && activeOrdersCount > 0 ? 'animate-ping' : ''} absolute inline-flex h-full w-full rounded-full bg-[#d4d3f7] opacity-75`}></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-[#8c8ae3]"></span>
+                <span className={`${orderStatusTab === 'active' && activeOrdersCount > 0 ? 'animate-ping' : ''} absolute inline-flex h-full w-full rounded-full bg-[#C6D3C0] opacity-75`}></span>
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-[#849681]"></span>
               </span>
               <span>Active Orders</span>
               <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                orderStatusTab === 'active' ? 'bg-[#7875dc] text-white' : 'bg-stone-100 text-stone-700'
+                orderStatusTab === 'active' ? 'bg-[#849681] text-white' : 'bg-[#EAE9DF] text-[#293B35]'
               }`}>
                 {activeOrdersCount}
               </span>
@@ -2323,15 +2328,15 @@ export default function SalesTracker({
               onClick={() => setOrderStatusTab('completed')}
               className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-2 ${
                 orderStatusTab === 'completed'
-                  ? 'bg-stone-900 text-white shadow-xs ring-2 ring-stone-900/20'
-                  : 'bg-white border border-stone-200 text-stone-700 hover:bg-stone-50'
+                  ? 'bg-[#293B35] text-[#F5F3ED] shadow-xs ring-2 ring-[#C6D3C0]'
+                  : 'bg-white border border-[#EAE9DF] text-[#849681] hover:bg-[#EAE9DF]/60 hover:text-[#293B35]'
               }`}
               title="Billed & Closed Completed Orders"
             >
-              <CheckCircle2 className="w-3.5 h-3.5 text-[#8c8ae3]" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-[#849681]" />
               <span>Completed Orders</span>
               <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                orderStatusTab === 'completed' ? 'bg-stone-800 text-white' : 'bg-stone-100 text-stone-700'
+                orderStatusTab === 'completed' ? 'bg-[#849681] text-white' : 'bg-[#EAE9DF] text-[#293B35]'
               }`}>
                 {completedOrdersCount}
               </span>
@@ -2343,7 +2348,7 @@ export default function SalesTracker({
             <select
               value={filterPaymentMode}
               onChange={(e) => setFilterPaymentMode(e.target.value)}
-              className="px-2.5 py-1.5 bg-white border border-stone-200 rounded-xl text-xs font-bold text-stone-700 focus:outline-none"
+              className="px-2.5 py-1.5 bg-white border border-[#EAE9DF] rounded-xl text-xs font-bold text-[#293B35] focus:outline-none"
             >
               <option value="All">All Channels</option>
               <option value="Cash">💵 Cash</option>
@@ -2358,7 +2363,7 @@ export default function SalesTracker({
               placeholder="Search token / dish..."
               value={searchItem}
               onChange={(e) => setSearchItem(e.target.value)}
-              className="px-3 py-1.5 bg-white border border-stone-200 rounded-xl text-xs w-36 sm:w-44 focus:outline-none focus:border-[#8c8ae3]"
+              className="px-3 py-1.5 bg-white border border-[#EAE9DF] rounded-xl text-xs w-36 sm:w-44 focus:outline-none focus:border-[#849681] text-[#293B35]"
             />
 
             {(filterDate !== todayDateStr || filterPaymentMode !== 'All' || searchItem) && (
@@ -2375,15 +2380,15 @@ export default function SalesTracker({
 
         {/* Sub-bar for Completed Orders: Date Selector Pills */}
         {orderStatusTab === 'completed' && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-stone-100">
-            <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider mr-1">Date:</span>
+          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#EAE9DF]">
+            <span className="text-[11px] font-bold text-[#849681] uppercase tracking-wider mr-1">Date:</span>
             <button
               type="button"
               onClick={() => setFilterDate(todayDateStr)}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
                 filterDate === todayDateStr
-                  ? 'bg-[#8c8ae3] text-white font-black shadow-xs'
-                  : 'bg-white border border-stone-200 text-stone-700 hover:bg-stone-50'
+                  ? 'bg-[#293B35] text-[#F5F3ED] font-black shadow-xs'
+                  : 'bg-white border border-[#EAE9DF] text-[#849681] hover:bg-[#EAE9DF]/60 hover:text-[#293B35]'
               }`}
               title="Show Present Date Orders (Today)"
             >
@@ -2396,8 +2401,8 @@ export default function SalesTracker({
               onClick={() => setFilterDate(yesterdayDateStr)}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
                 filterDate === yesterdayDateStr
-                  ? 'bg-[#8c8ae3] text-white font-black shadow-xs'
-                  : 'bg-white border border-stone-200 text-stone-700 hover:bg-stone-50'
+                  ? 'bg-[#293B35] text-[#F5F3ED] font-black shadow-xs'
+                  : 'bg-white border border-[#EAE9DF] text-[#849681] hover:bg-[#EAE9DF]/60 hover:text-[#293B35]'
               }`}
               title="Show Last Day Orders (Yesterday)"
             >
@@ -2720,10 +2725,10 @@ export default function SalesTracker({
                           <button
                             type="button"
                             onClick={() => handleStartEditOrder(order)}
-                            className="flex items-center gap-1.5 px-3 py-1.5 bg-[#f1f0fc] hover:bg-[#e4e2fa] text-[#4a47b8] border border-[#d4d3f7] rounded-xl font-bold cursor-pointer transition-colors shadow-2xs active:scale-95"
+                            className="flex items-center gap-1.5 px-3 py-1.5 bg-[#EAE9DF] hover:bg-[#C6D3C0] text-[#293B35] border border-[#C6D3C0] rounded-xl font-bold cursor-pointer transition-colors shadow-2xs active:scale-95"
                             title="Is active order me aur items add ya edit karein (Same token ID rahega)"
                           >
-                            <Pencil className="w-3.5 h-3.5 text-[#4a47b8]" />
+                            <Pencil className="w-3.5 h-3.5 text-[#293B35]" />
                             <span>✏️ Edit / Add Items</span>
                           </button>
                         )}
@@ -2753,7 +2758,7 @@ export default function SalesTracker({
                           }}
                           className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-bold cursor-pointer transition-colors shadow-2xs active:scale-95 ${
                             order.orderStatus === 'active'
-                              ? 'bg-[#8c8ae3] hover:bg-[#7875dc] text-white shadow-sm shadow-[#8c8ae3]/25'
+                              ? 'bg-[#293B35] hover:bg-[#1e2e29] text-white shadow-sm shadow-[#293B35]/25'
                               : 'bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200'
                           }`}
                           title={order.orderStatus === 'active' ? "Order Complete karein aur Thermal Bill Print karein" : "Thermal Receipt Reprint karein"}
