@@ -1156,266 +1156,12 @@ export default function SalesTracker({
               />
             </div>
 
-            {/* Day Closing */}
-            {onOpenDayClosingModal && (
-              <button
-                type="button"
-                onClick={onOpenDayClosingModal}
-                className="flex items-center gap-1 px-2.5 py-1 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 rounded-lg text-[11px] font-bold transition-all border border-amber-500/30 cursor-pointer"
-                title="Shift & Day-End Cash Drawer Reconciliation (Z-Report)"
-              >
-                <Moon className="w-3 h-3 text-amber-400" />
-                <span>Day Closing</span>
-              </button>
-            )}
+            {/* Day Closing removed from here — now accessible from main nav/settings */}
           </div>
         </div>
 
-        {/* Slim Controls Strip: Payment Mode / Platform, Token ID & Notes */}
-        <div className="bg-stone-100/90 border-b border-stone-200 px-3 sm:px-4 py-2">
-          {punchTab === 'counter' ? (
-            /* COUNTER CONTROLS */
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-extrabold text-stone-500 uppercase tracking-wide">Pay Mode:</span>
-                
-                {/* Cash */}
-                <button
-                  type="button"
-                  onClick={() => setCounterPaymentMode('Cash')}
-                  className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                    counterPaymentMode === 'Cash'
-                      ? 'bg-emerald-600 text-white shadow-xs font-black'
-                      : 'bg-white text-stone-700 hover:bg-stone-50 border border-stone-200'
-                  }`}
-                >
-                  <Banknote className="w-3.5 h-3.5" />
-                  <span>💵 Cash</span>
-                </button>
-
-                {/* Counter UPI */}
-                <button
-                  type="button"
-                  onClick={() => setCounterPaymentMode('Online')}
-                  className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                    counterPaymentMode === 'Online'
-                      ? 'bg-sky-600 text-white shadow-xs font-black'
-                      : 'bg-white text-stone-700 hover:bg-stone-50 border border-stone-200'
-                  }`}
-                >
-                  <Smartphone className="w-3.5 h-3.5" />
-                  <span>📱 UPI</span>
-                </button>
-
-                {/* Khata (Udhar) */}
-                <button
-                  type="button"
-                  onClick={() => setCounterPaymentMode('Khata')}
-                  className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                    counterPaymentMode === 'Khata'
-                      ? 'bg-amber-600 text-white shadow-xs font-black'
-                      : 'bg-white text-stone-700 hover:bg-stone-50 border border-stone-200'
-                  }`}
-                >
-                  <BookOpen className="w-3.5 h-3.5" />
-                  <span>📒 Khata</span>
-                </button>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {/* Token ID */}
-                <div className="flex items-center gap-1 bg-white border border-stone-200 px-2 py-0.5 rounded-lg shadow-2xs">
-                  <span className="text-[10px] font-extrabold text-stone-500 uppercase">Token:</span>
-                  <input
-                    type="text"
-                    value={counterToken}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setCounterToken(val);
-                      const parsed = extractTokenNumber(val);
-                      if (parsed) {
-                        setCounterTokenNum(parsed);
-                        try {
-                          localStorage.setItem(`cafe_counter_token_${saleDate}`, String(parsed));
-                        } catch (err) {}
-                      }
-                    }}
-                    className="w-16 text-xs font-black text-stone-900 focus:outline-none uppercase"
-                    placeholder="C-101"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = counterTokenNum + 1;
-                      setCounterTokenNum(next);
-                      setCounterToken(`C-${next}`);
-                      try {
-                        localStorage.setItem(`cafe_counter_token_${saleDate}`, String(next));
-                      } catch (err) {}
-                    }}
-                    className="text-[10px] font-extrabold bg-stone-100 hover:bg-stone-200 text-stone-700 px-1 py-0.2 rounded cursor-pointer"
-                    title="Next Token"
-                  >
-                    +1
-                  </button>
-                </div>
-
-                {/* Table / Customer Name (Optional) */}
-                <input
-                  type="text"
-                  placeholder="Table # / Notes..."
-                  value={counterNotes}
-                  onChange={(e) => setCounterNotes(e.target.value)}
-                  className="w-36 px-2.5 py-1 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                />
-              </div>
-
-              {/* Customer Khata Info Bar (Active when Khata selected) */}
-              {counterPaymentMode === 'Khata' && (
-                <div className="w-full flex flex-wrap items-center gap-2 bg-amber-50 border border-amber-200 p-2 rounded-xl animate-in fade-in">
-                  <div className="flex items-center gap-1 text-xs font-bold text-amber-900 shrink-0">
-                    <BookOpen className="w-3.5 h-3.5 text-amber-700" />
-                    <span>Customer:</span>
-                  </div>
-                  <input
-                    type="text"
-                    list="khata-customer-names-list"
-                    value={khataCustomerName}
-                    onChange={(e) => {
-                      setKhataCustomerName(e.target.value);
-                      const found = khataLedger.find(k => k.customerName && k.customerName.toLowerCase() === e.target.value.toLowerCase());
-                      if (found && found.customerPhone) setKhataCustomerPhone(found.customerPhone);
-                    }}
-                    placeholder="Customer Name (e.g. Rahul Sharma) *"
-                    className="flex-1 min-w-[140px] px-2.5 py-1 bg-white border border-amber-300 rounded-lg text-xs font-bold text-stone-900 focus:outline-none focus:ring-1 focus:ring-amber-500"
-                    required
-                  />
-                  <datalist id="khata-customer-names-list">
-                    {Array.from(new Set(khataLedger.map(k => k.customerName).filter(Boolean))).map((name, i) => (
-                      <option key={i} value={name} />
-                    ))}
-                  </datalist>
-                  <input
-                    type="tel"
-                    value={khataCustomerPhone}
-                    onChange={(e) => setKhataCustomerPhone(e.target.value)}
-                    placeholder="Mobile No. (Optional)"
-                    className="w-32 px-2.5 py-1 bg-white border border-amber-300 rounded-lg text-xs font-mono font-bold text-stone-900 focus:outline-none focus:ring-1 focus:ring-amber-500"
-                  />
-                </div>
-              )}
-            </div>
-          ) : (
-            /* ONLINE CONTROLS */
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-extrabold text-stone-500 uppercase tracking-wide">Platform:</span>
-                
-                {/* Swiggy */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOnlinePlatform('Swiggy');
-                    const info = getNextOnlineTokenInfo(salesLogs, saleDate, 'Swiggy');
-                    setOnlineTokenNum(info.nextNum);
-                    setOnlineToken(info.tokenStr);
-                  }}
-                  className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                    onlinePlatform === 'Swiggy'
-                      ? 'bg-[#f48c06] text-white shadow-xs font-black'
-                      : 'bg-white text-stone-700 hover:bg-stone-50 border border-stone-200'
-                  }`}
-                >
-                  <span>🟠 Swiggy</span>
-                </button>
-
-                {/* Zomato */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOnlinePlatform('Zomato');
-                    const info = getNextOnlineTokenInfo(salesLogs, saleDate, 'Zomato');
-                    setOnlineTokenNum(info.nextNum);
-                    setOnlineToken(info.tokenStr);
-                  }}
-                  className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                    onlinePlatform === 'Zomato'
-                      ? 'bg-[#e5383b] text-white shadow-xs font-black'
-                      : 'bg-white text-stone-700 hover:bg-stone-50 border border-stone-200'
-                  }`}
-                >
-                  <span>🔴 Zomato</span>
-                </button>
-
-                {/* Quick Settle / Ledger Button */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSettlementPlatform(onlinePlatform);
-                    setSettlementTab('settle');
-                    setIsSettlementModalOpen(true);
-                  }}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-500/10 hover:bg-amber-500/20 text-amber-900 border border-amber-300 transition-all cursor-pointer ml-1"
-                  title="Swiggy/Zomato Bank Payout Ledger & Settlements"
-                >
-                  <Building2 className="w-3.5 h-3.5 text-amber-700" />
-                  <span>🏦 Bank Payout Settle</span>
-                </button>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {/* Aggregator Order ID */}
-                <div className="flex items-center gap-1 bg-white border border-stone-200 px-2 py-0.5 rounded-lg shadow-2xs">
-                  <span className="text-[10px] font-extrabold text-stone-500 uppercase">Order ID:</span>
-                  <input
-                    type="text"
-                    value={onlineToken}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setOnlineToken(val);
-                      const parsed = extractTokenNumber(val);
-                      if (parsed) {
-                        setOnlineTokenNum(parsed);
-                        try {
-                          localStorage.setItem(`cafe_online_token_${onlinePlatform}_${saleDate}`, String(parsed));
-                        } catch (err) {}
-                      }
-                    }}
-                    className="w-20 text-xs font-black text-stone-900 focus:outline-none uppercase"
-                    placeholder="5894"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = onlineTokenNum + 1;
-                      setOnlineTokenNum(next);
-                      setOnlineToken(String(next));
-                      try {
-                        localStorage.setItem(`cafe_online_token_${onlinePlatform}_${saleDate}`, String(next));
-                      } catch (err) {}
-                    }}
-                    className="text-[10px] font-extrabold bg-stone-100 hover:bg-stone-200 text-stone-700 px-1 py-0.2 rounded cursor-pointer"
-                    title="Next Token"
-                  >
-                    +1
-                  </button>
-                </div>
-
-                {/* Rider Note */}
-                <input
-                  type="text"
-                  placeholder="Rider / Order Note..."
-                  value={onlineRiderNotes}
-                  onChange={(e) => setOnlineRiderNotes(e.target.value)}
-                  className="w-40 px-2.5 py-1 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-orange-500"
-                />
-              </div>
-            </div>
-          )}
-        </div>
-
         {/* WORKSPACE: LEFT (TOUCH MENU) + RIGHT (LIVE ORDER PAD / CART) */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-stone-200">
+        <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-stone-200 items-start">
           
           {/* LEFT COLUMN: TOUCH MENU (9 cols — 75% width for 5 roomy items per row) */}
           <div className="lg:col-span-9 xl:col-span-9 2xl:col-span-9 p-2.5 sm:p-3 space-y-2.5">
@@ -1653,8 +1399,8 @@ export default function SalesTracker({
 
           </div>
 
-          {/* RIGHT COLUMN: LIVE ORDER PAD & CART (Compact 3 cols) */}
-          <div className="lg:col-span-3 xl:col-span-3 2xl:col-span-3 p-2.5 sm:p-3 bg-stone-50/70 flex flex-col justify-between">
+          {/* RIGHT COLUMN: LIVE ORDER PAD & CART (Compact 3 cols) — STICKY */}
+          <div className="lg:col-span-3 xl:col-span-3 2xl:col-span-3 p-2.5 sm:p-3 bg-stone-50/70 flex flex-col justify-between lg:sticky lg:top-0 lg:self-start lg:max-h-screen lg:overflow-y-auto">
             
             {punchTab === 'counter' ? (
               /* ========================================================== */
@@ -1675,9 +1421,6 @@ export default function SalesTracker({
                             #{counterToken}
                           </span>
                         </div>
-                        <p className="text-[10px] text-stone-500">
-                          Channel: <span className={`font-bold ${currentTheme.totalText}`}>{counterPaymentMode === 'Cash' ? '💵 Cash' : counterPaymentMode === 'Khata' ? '📒 Khata' : '📱 UPI'}</span>
-                        </p>
                       </div>
                     </div>
 
@@ -1691,6 +1434,122 @@ export default function SalesTracker({
                         <Trash2 className="w-3 h-3" />
                         <span>Clear</span>
                       </button>
+                    )}
+                  </div>
+
+                  {/* 💳 Payment Mode + Token + Notes — Inline Controls */}
+                  <div className="space-y-1.5 mb-2 pb-2 border-b border-stone-100">
+                    <div className="flex flex-wrap items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setCounterPaymentMode('Cash')}
+                        className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                          counterPaymentMode === 'Cash'
+                            ? 'bg-emerald-600 text-white shadow-xs font-black'
+                            : 'bg-white text-stone-600 hover:bg-stone-50 border border-stone-200'
+                        }`}
+                      >
+                        <Banknote className="w-3 h-3" />
+                        <span>Cash</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCounterPaymentMode('Online')}
+                        className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                          counterPaymentMode === 'Online'
+                            ? 'bg-sky-600 text-white shadow-xs font-black'
+                            : 'bg-white text-stone-600 hover:bg-stone-50 border border-stone-200'
+                        }`}
+                      >
+                        <Smartphone className="w-3 h-3" />
+                        <span>UPI</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCounterPaymentMode('Khata')}
+                        className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                          counterPaymentMode === 'Khata'
+                            ? 'bg-amber-600 text-white shadow-xs font-black'
+                            : 'bg-white text-stone-600 hover:bg-stone-50 border border-stone-200'
+                        }`}
+                      >
+                        <BookOpen className="w-3 h-3" />
+                        <span>Khata</span>
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1 bg-white border border-stone-200 px-1.5 py-0.5 rounded-lg shadow-2xs flex-1">
+                        <span className="text-[9px] font-extrabold text-stone-400 uppercase">Token:</span>
+                        <input
+                          type="text"
+                          value={counterToken}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setCounterToken(val);
+                            const parsed = extractTokenNumber(val);
+                            if (parsed) {
+                              setCounterTokenNum(parsed);
+                              try { localStorage.setItem(`cafe_counter_token_${saleDate}`, String(parsed)); } catch (err) {}
+                            }
+                          }}
+                          className="w-14 text-xs font-black text-stone-900 focus:outline-none uppercase"
+                          placeholder="C-101"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = counterTokenNum + 1;
+                            setCounterTokenNum(next);
+                            setCounterToken(`C-${next}`);
+                            try { localStorage.setItem(`cafe_counter_token_${saleDate}`, String(next)); } catch (err) {}
+                          }}
+                          className="text-[9px] font-extrabold bg-stone-100 hover:bg-stone-200 text-stone-700 px-1 py-0.2 rounded cursor-pointer"
+                          title="Next Token"
+                        >
+                          +1
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Table / Notes..."
+                        value={counterNotes}
+                        onChange={(e) => setCounterNotes(e.target.value)}
+                        className="flex-1 px-2 py-1 bg-white border border-stone-200 rounded-lg text-[11px] focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                      />
+                    </div>
+                    {/* Customer Khata Info */}
+                    {counterPaymentMode === 'Khata' && (
+                      <div className="flex flex-wrap items-center gap-1.5 bg-amber-50 border border-amber-200 p-1.5 rounded-lg animate-in fade-in">
+                        <div className="flex items-center gap-1 text-[11px] font-bold text-amber-900 shrink-0">
+                          <BookOpen className="w-3 h-3 text-amber-700" />
+                          <span>Customer:</span>
+                        </div>
+                        <input
+                          type="text"
+                          list="khata-customer-names-list"
+                          value={khataCustomerName}
+                          onChange={(e) => {
+                            setKhataCustomerName(e.target.value);
+                            const found = khataLedger.find(k => k.customerName && k.customerName.toLowerCase() === e.target.value.toLowerCase());
+                            if (found && found.customerPhone) setKhataCustomerPhone(found.customerPhone);
+                          }}
+                          placeholder="Name *"
+                          className="flex-1 min-w-[80px] px-2 py-0.5 bg-white border border-amber-300 rounded-lg text-[11px] font-bold text-stone-900 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                          required
+                        />
+                        <datalist id="khata-customer-names-list">
+                          {Array.from(new Set(khataLedger.map(k => k.customerName).filter(Boolean))).map((name, i) => (
+                            <option key={i} value={name} />
+                          ))}
+                        </datalist>
+                        <input
+                          type="tel"
+                          value={khataCustomerPhone}
+                          onChange={(e) => setKhataCustomerPhone(e.target.value)}
+                          placeholder="Mobile"
+                          className="w-24 px-2 py-0.5 bg-white border border-amber-300 rounded-lg text-[11px] font-mono font-bold text-stone-900 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                        />
+                      </div>
                     )}
                   </div>
 
@@ -1886,9 +1745,6 @@ export default function SalesTracker({
                             #{onlineToken}
                           </span>
                         </div>
-                        <p className="text-[10px] text-stone-500">
-                          Channel: <span className="font-bold text-stone-800">{onlinePlatform} Delivery</span>
-                        </p>
                       </div>
                     </div>
 
@@ -1903,6 +1759,97 @@ export default function SalesTracker({
                         <span>Clear</span>
                       </button>
                     )}
+                  </div>
+
+                  {/* 🛵 Platform + Order ID + Notes — Inline Controls */}
+                  <div className="space-y-1.5 mb-2 pb-2 border-b border-stone-100">
+                    <div className="flex flex-wrap items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOnlinePlatform('Swiggy');
+                          const info = getNextOnlineTokenInfo(salesLogs, saleDate, 'Swiggy');
+                          setOnlineTokenNum(info.nextNum);
+                          setOnlineToken(info.tokenStr);
+                        }}
+                        className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                          onlinePlatform === 'Swiggy'
+                            ? 'bg-[#f48c06] text-white shadow-xs font-black'
+                            : 'bg-white text-stone-600 hover:bg-stone-50 border border-stone-200'
+                        }`}
+                      >
+                        <span>🟠 Swiggy</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOnlinePlatform('Zomato');
+                          const info = getNextOnlineTokenInfo(salesLogs, saleDate, 'Zomato');
+                          setOnlineTokenNum(info.nextNum);
+                          setOnlineToken(info.tokenStr);
+                        }}
+                        className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                          onlinePlatform === 'Zomato'
+                            ? 'bg-[#e5383b] text-white shadow-xs font-black'
+                            : 'bg-white text-stone-600 hover:bg-stone-50 border border-stone-200'
+                        }`}
+                      >
+                        <span>🔴 Zomato</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSettlementPlatform(onlinePlatform);
+                          setSettlementTab('settle');
+                          setIsSettlementModalOpen(true);
+                        }}
+                        className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 border border-amber-300 transition-all cursor-pointer"
+                        title="Bank Payout Settle"
+                      >
+                        <Building2 className="w-3 h-3 text-amber-700" />
+                        <span>Settle</span>
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1 bg-white border border-stone-200 px-1.5 py-0.5 rounded-lg shadow-2xs flex-1">
+                        <span className="text-[9px] font-extrabold text-stone-400 uppercase">ID:</span>
+                        <input
+                          type="text"
+                          value={onlineToken}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setOnlineToken(val);
+                            const parsed = extractTokenNumber(val);
+                            if (parsed) {
+                              setOnlineTokenNum(parsed);
+                              try { localStorage.setItem(`cafe_online_token_${onlinePlatform}_${saleDate}`, String(parsed)); } catch (err) {}
+                            }
+                          }}
+                          className="w-16 text-xs font-black text-stone-900 focus:outline-none uppercase"
+                          placeholder="5894"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = onlineTokenNum + 1;
+                            setOnlineTokenNum(next);
+                            setOnlineToken(String(next));
+                            try { localStorage.setItem(`cafe_online_token_${onlinePlatform}_${saleDate}`, String(next)); } catch (err) {}
+                          }}
+                          className="text-[9px] font-extrabold bg-stone-100 hover:bg-stone-200 text-stone-700 px-1 py-0.2 rounded cursor-pointer"
+                          title="Next Token"
+                        >
+                          +1
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Rider / Note..."
+                        value={onlineRiderNotes}
+                        onChange={(e) => setOnlineRiderNotes(e.target.value)}
+                        className="flex-1 px-2 py-1 bg-white border border-stone-200 rounded-lg text-[11px] focus:outline-none focus:ring-1 focus:ring-orange-500"
+                      />
+                    </div>
                   </div>
 
                   {/* Cart Items List */}
