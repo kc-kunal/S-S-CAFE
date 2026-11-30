@@ -1286,6 +1286,76 @@ export default function App() {
     showToast(`Updated sale log: ${updatedSale.itemName} (${updatedSale.quantitySold} pcs)`);
   };
 
+  // 🔄 Update an entire active order under the SAME token ID (e.g. customer adds burger after pizza)
+  const handleUpdateOrderSales = (oldSaleIds = [], newSalesList = []) => {
+    const activeId = currentCafe?.cafeId || 'default';
+    const oldIdSet = new Set(oldSaleIds);
+    
+    // 1. Restore inventory for old sales being replaced
+    const oldSales = salesLogs.filter(s => oldIdSet.has(s.id));
+    let currentInv = inventoryItems;
+    oldSales.forEach(oldSale => {
+      const targetMenuItem = menuItems.find(m => m.id === oldSale.itemId || m.name === oldSale.itemName);
+      if (targetMenuItem && Array.isArray(targetMenuItem.recipe)) {
+        currentInv = currentInv.map(invItem => {
+          const r = targetMenuItem.recipe.find(rc => 
+            findMatchingInventoryItem(rc.ingredientId, [invItem]) || findMatchingInventoryItem(rc.name, [invItem])
+          );
+          if (r) {
+            const recipeQty = (Number(r.quantity) || 0) * (Number(oldSale.quantitySold) || 1);
+            const qtyInInvUnit = convertQuantity(recipeQty, r.unit, invItem.unit);
+            return addStockBatchFIFO(invItem, qtyInInvUnit, Number(invItem.unitCost) || 0);
+          }
+          return invItem;
+        });
+      }
+    });
+
+    // 2. Deduct inventory for new items in the order
+    const { updatedInv } = applyInventoryDeductionForSales(newSalesList, currentInv);
+    updateInventory(updatedInv);
+
+    // 3. Replace old sales with new sales under the same token ID
+    const remainingSales = salesLogs.filter(s => !oldIdSet.has(s.id));
+    const pendingNewSales = newSalesList.map(s => ({ ...s, _syncPending: true }));
+    const finalSales = [...pendingNewSales, ...remainingSales];
+
+    setSalesLogs(finalSales);
+    saveStoredSales(finalSales, activeId);
+
+    // 4. Cloud sync
+    if (isFirebaseConfigured()) {
+      oldSaleIds.forEach(id => deleteSingleSale(id, activeId));
+      syncCloudSales(pendingNewSales, activeId).then(ok => {
+        markItemsSynced(setSalesLogs, saveStoredSales, activeId, new Set(pendingNewSales.map(s => String(s.id))), ok, 'order update');
+      });
+    }
+
+    const orderRef = newSalesList[0]?.platformOrderId || '';
+    showToast(`⚡ Active Order ${orderRef} updated successfully!`);
+    return true;
+  };
+
+  // ✅ Mark an active running order as completed (billed/closed)
+  const handleMarkOrderCompleted = (saleIds = []) => {
+    const activeId = currentCafe?.cafeId || 'default';
+    const idSet = new Set(saleIds);
+    const updatedSales = salesLogs.map(s => {
+      if (idSet.has(s.id)) {
+        return { ...s, orderStatus: 'completed', _syncPending: true };
+      }
+      return s;
+    });
+    setSalesLogs(updatedSales);
+    saveStoredSales(updatedSales, activeId);
+    if (isFirebaseConfigured()) {
+      const changed = updatedSales.filter(s => idSet.has(s.id));
+      syncCloudSales(changed, activeId);
+    }
+    showToast(`✅ Order marked as Completed & Billed!`);
+    return true;
+  };
+
   const executeDeleteSales = (idsToDelete) => {
     const idList = Array.isArray(idsToDelete) ? idsToDelete : [idsToDelete];
     const idSet = new Set(idList);
@@ -2395,6 +2465,8 @@ export default function App() {
             onAddSale={handleAddSale}
             onAddBatchSales={handleAddBatchSales}
             onUpdateSale={handleUpdateSale}
+            onUpdateOrderSales={handleUpdateOrderSales}
+            onMarkOrderCompleted={handleMarkOrderCompleted}
             onDeleteSale={handleDeleteSale}
             onDeleteOrderSales={handleDeleteOrderSales}
             deletedSalesLogs={deletedSalesLogs}
