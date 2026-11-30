@@ -349,7 +349,7 @@ export default function AggregatorSettlementModal({
                 ₹{platLedger.totalGross.toLocaleString()}
               </div>
               <div className="text-[11px] text-stone-500 font-medium mt-0.5">
-                {platSales.length} orders ({platLedger.totalUnitsSold} items beche)
+                {platLedger.totalOrdersCount} orders ({platLedger.totalUnitsSold} items beche)
               </div>
             </div>
           </div>

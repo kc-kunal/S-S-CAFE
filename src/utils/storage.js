@@ -1,5 +1,6 @@
 const MENU_STORAGE_KEY = 'ss_cafe_menu_items_v7';
 const SALES_STORAGE_KEY = 'ss_cafe_sales_logs_v7';
+const DELETED_SALES_STORAGE_KEY = 'ss_cafe_deleted_sales_v1';
 const PROCUREMENT_STORAGE_KEY = 'ss_cafe_procurement_logs_v7';
 const INVENTORY_STORAGE_KEY = 'ss_cafe_inventory_v7';
 const EXPENSES_STORAGE_KEY = 'ss_cafe_expenses_v1';
@@ -1342,6 +1343,34 @@ export const saveStoredSales = (sales, cafeId = currentCafeId) => {
     }
   } catch (e) {
     console.error('Error saving sales logs to localStorage:', e);
+  }
+};
+
+export const getStoredDeletedSales = (cafeId = currentCafeId) => {
+  try {
+    const key = getScopedKey(DELETED_SALES_STORAGE_KEY, cafeId);
+    const data = localStorage.getItem(key);
+    if (data !== null) {
+      const parsed = JSON.parse(data);
+      if (Array.isArray(parsed)) return parsed;
+    }
+    return [];
+  } catch (e) {
+    return [];
+  }
+};
+
+export const saveStoredDeletedSales = (deletedSales, cafeId = currentCafeId) => {
+  if (!Array.isArray(deletedSales)) return;
+  try {
+    const key = getScopedKey(DELETED_SALES_STORAGE_KEY, cafeId);
+    const jsonStr = JSON.stringify(deletedSales);
+    localStorage.setItem(key, jsonStr);
+    if (cafeId === 'default') {
+      localStorage.setItem(DELETED_SALES_STORAGE_KEY, jsonStr);
+    }
+  } catch (e) {
+    console.error('Error saving deleted sales logs to localStorage:', e);
   }
 };
 

@@ -167,7 +167,12 @@ export default function SalesTracker({
   onAddSale, 
   onAddBatchSales,
   onUpdateSale, 
-  onDeleteSale, 
+  onDeleteSale,
+  onDeleteOrderSales,
+  deletedSalesLogs = [],
+  onRestoreTrashedSales,
+  onPermanentDeleteTrash,
+  onClearAllTrash,
   onOpenExportModal,
   onAddSettlement,
   onDeleteSettlement,
@@ -1013,13 +1018,78 @@ export default function SalesTracker({
     return filteredLogs.reduce((sum, s) => sum + (Number(s.quantitySold) || 1), 0);
   }, [filteredLogs]);
 
-  // Handler to delete an entire Token Order and restore raw material stock for all its items
-  const handleDeleteTokenOrder = (order) => {
-    if (window.confirm(`Kya aap Token "${order.token}" (${order.totalUnits} items • ₹${order.totalRevenue}) ko delete karna chahte hain? Sabhi raw materials wapas stock me add ho jayenge.`)) {
-      order.saleIds.forEach(id => onDeleteSale(id));
-      if (showToast) {
-        showToast(`Token Order ${order.token} successfully deleted`);
+  // 🗑️ Group Deleted Sales (Trash) into Token Orders
+  const groupedTrashedOrders = useMemo(() => {
+    const filteredTrash = deletedSalesLogs.filter(s => {
+      const mode = classifySalePaymentMethod(s);
+      const matchesPay = filterPaymentMode === 'All' ||
+        (filterPaymentMode === 'Cash' && mode === 'cash') ||
+        (filterPaymentMode === 'Online' && (mode === 'online' || mode === 'upi')) ||
+        (filterPaymentMode === 'Swiggy' && mode === 'swiggy') ||
+        (filterPaymentMode === 'Zomato' && mode === 'zomato') ||
+        (filterPaymentMode === 'Khata' && (mode === 'khata' || mode === 'udhar'));
+      const query = searchItem.toLowerCase();
+      const matchesSearch = !query ||
+        (s.itemName || '').toLowerCase().includes(query) ||
+        (s.platformOrderId || '').toLowerCase().includes(query) ||
+        (s.customerName || '').toLowerCase().includes(query);
+      return matchesPay && matchesSearch;
+    });
+
+    const map = new Map();
+    filteredTrash.forEach((sale) => {
+      const tokenRaw = (sale.platformOrderId || '').trim();
+      const deletedBucket = (sale.deletedAt || '').slice(0, 19);
+      const orderKey = tokenRaw
+        ? `${tokenRaw}__${sale.date}__${deletedBucket}`
+        : `single__${sale.id}`;
+
+      if (!map.has(orderKey)) {
+        let formattedTime = sale.time || sale.orderTime || '';
+        if (!formattedTime && sale.createdAt) {
+          try {
+            formattedTime = new Date(sale.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          } catch (e) {
+            formattedTime = '—';
+          }
+        }
+        map.set(orderKey, {
+          orderKey,
+          token: tokenRaw || `Order #${String(sale.id).slice(-4)}`,
+          date: sale.date,
+          time: formattedTime || '—',
+          deletedAt: sale.deletedAt || sale.createdAt || '',
+          createdAt: sale.createdAt || '',
+          paymentMethod: sale.paymentMethod || 'Cash',
+          customerName: sale.customerName || '',
+          notes: sale.notes || '',
+          items: [],
+          totalRevenue: 0,
+          totalUnits: 0,
+          saleIds: []
+        });
       }
+
+      const order = map.get(orderKey);
+      order.items.push(sale);
+      order.totalRevenue += Number(sale.totalRevenue) || 0;
+      order.totalUnits += Number(sale.quantitySold) || 1;
+      order.saleIds.push(sale.id);
+    });
+
+    return Array.from(map.values()).sort((a, b) => {
+      const delA = new Date(a.deletedAt || 0).getTime();
+      const delB = new Date(b.deletedAt || 0).getTime();
+      return delB - delA;
+    });
+  }, [deletedSalesLogs, filterPaymentMode, searchItem]);
+
+  // Handler to delete an entire Token Order (PIN-protected in App.jsx)
+  const handleDeleteTokenOrder = (order) => {
+    if (onDeleteOrderSales) {
+      onDeleteOrderSales(order.saleIds, order.token);
+    } else if (onDeleteSale) {
+      order.saleIds.forEach(id => onDeleteSale(id));
     }
   };
 
@@ -2116,6 +2186,19 @@ export default function SalesTracker({
             >
               <span>📋 Item-wise ({filteredLogs.length} rows)</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setHistoryViewMode('trash')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                historyViewMode === 'trash'
+                  ? 'bg-rose-600 text-white shadow-xs'
+                  : 'text-rose-600 hover:bg-rose-50'
+              }`}
+              title="Deleted orders & Pass PIN protected Trash"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Trash ({groupedTrashedOrders.length})</span>
+            </button>
           </div>
         </div>
 
@@ -2213,7 +2296,152 @@ export default function SalesTracker({
         </div>
 
         {/* 1. TOKEN ORDERS VIEW (GROUPED WITH ITEMS & TIME) */}
-        {historyViewMode === 'tokens' ? (
+        {historyViewMode === 'trash' ? (
+          <div className="space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-rose-50/70 border border-rose-200 rounded-2xl px-4 py-3">
+              <div>
+                <h4 className="text-xs sm:text-sm font-black text-rose-900 flex items-center gap-1.5">
+                  <Trash2 className="w-4 h-4 text-rose-600" />
+                  <span>Deleted Orders Trash ({groupedTrashedOrders.length})</span>
+                </h4>
+                <p className="text-[11px] text-rose-700/80">
+                  Jo bhi punched order Pass PIN se delete hota hai wo yaha audit ke liye dikhta hai.
+                </p>
+              </div>
+              {groupedTrashedOrders.length > 0 && onClearAllTrash && (
+                <button
+                  type="button"
+                  onClick={onClearAllTrash}
+                  className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl cursor-pointer transition-colors shadow-xs flex items-center gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Empty Trash (PIN)</span>
+                </button>
+              )}
+            </div>
+
+            {groupedTrashedOrders.length === 0 ? (
+              <div className="bg-stone-50/80 rounded-2xl border border-dashed border-stone-300 p-8 text-center space-y-2">
+                <div className="w-11 h-11 rounded-2xl bg-stone-200 text-stone-500 flex items-center justify-center mx-auto">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <h4 className="text-sm font-bold text-stone-800">Trash Khali Hai</h4>
+                <p className="text-xs text-stone-500">
+                  Koi bhi order delete karne par (Pass PIN ke baad) yaha par dikhayi dega.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {groupedTrashedOrders.map((order) => {
+                  const mode = classifySalePaymentMethod(order);
+                  let badgeClass = 'bg-emerald-100 text-emerald-800 border-emerald-200';
+                  let badgeLabel = '💵 Cash';
+                  if (mode === 'online' || mode === 'upi') {
+                    badgeClass = 'bg-sky-100 text-sky-800 border-sky-200';
+                    badgeLabel = '📱 Counter UPI';
+                  } else if (mode === 'khata' || mode === 'udhar') {
+                    badgeClass = 'bg-amber-100 text-amber-900 border-amber-300 font-bold';
+                    badgeLabel = order.customerName ? `📒 Khata (${order.customerName})` : '📒 Khata';
+                  } else if (mode === 'swiggy') {
+                    badgeClass = 'bg-orange-100 text-orange-900 border-orange-300 font-black';
+                    badgeLabel = '🟠 Swiggy';
+                  } else if (mode === 'zomato') {
+                    badgeClass = 'bg-rose-100 text-rose-900 border-rose-300 font-black';
+                    badgeLabel = '🔴 Zomato';
+                  }
+
+                  let deletedTimeStr = '—';
+                  if (order.deletedAt) {
+                    try {
+                      deletedTimeStr = new Date(order.deletedAt).toLocaleString([], {
+                        day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'
+                      });
+                    } catch (e) {}
+                  }
+
+                  return (
+                    <div
+                      key={order.orderKey}
+                      className="bg-rose-50/30 border border-rose-200 rounded-2xl p-4 sm:p-5 space-y-3"
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-rose-100">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-black text-stone-900 bg-white px-3 py-1 rounded-xl border border-rose-200 flex items-center gap-1.5">
+                            <span className="text-rose-500">🗑️</span>
+                            <span>{order.token}</span>
+                          </span>
+                          <span className={`px-2.5 py-1 rounded-xl text-xs font-bold border ${badgeClass}`}>
+                            {badgeLabel}
+                          </span>
+                          <span className="text-[11px] font-bold text-rose-700 bg-rose-100 px-2.5 py-1 rounded-lg border border-rose-200">
+                            Deleted: {deletedTimeStr}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-3 justify-between sm:justify-end">
+                          <div className="flex items-center gap-1.5 text-xs font-bold text-stone-600 bg-white px-3 py-1.5 rounded-xl border border-stone-200">
+                            <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                            <span>{order.time}</span>
+                            <span className="text-stone-300">•</span>
+                            <span>{order.date}</span>
+                          </div>
+                          <span className="text-base font-black text-stone-800 font-mono line-through decoration-rose-500">
+                            ₹{order.totalRevenue}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                        {order.items.map((item) => (
+                          <div
+                            key={item.id}
+                            className="flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-xl border border-stone-200 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-bold text-stone-800 truncate">{item.itemName}</div>
+                              <div className="text-[10px] text-stone-500">
+                                {item.quantitySold} × ₹{item.sellingPrice}
+                              </div>
+                            </div>
+                            <span className="font-extrabold text-stone-700 shrink-0">₹{item.totalRevenue}</span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-rose-100 text-xs">
+                        <span className="text-stone-500 font-semibold">
+                          Total {order.totalUnits} items
+                        </span>
+                        <div className="flex items-center gap-2">
+                          {onRestoreTrashedSales && (
+                            <button
+                              type="button"
+                              onClick={() => onRestoreTrashedSales(order.saleIds)}
+                              className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl font-bold cursor-pointer transition-colors"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              <span>Restore Order</span>
+                            </button>
+                          )}
+                          {onPermanentDeleteTrash && (
+                            <button
+                              type="button"
+                              onClick={() => onPermanentDeleteTrash(order.saleIds)}
+                              className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-bold cursor-pointer transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Delete Forever (PIN)</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ) : historyViewMode === 'tokens' ? (
           groupedTokenOrders.length === 0 ? (
             <div className="bg-stone-50/80 rounded-2xl border border-dashed border-stone-300 p-8 text-center space-y-3">
               <div className="w-12 h-12 rounded-2xl bg-stone-200 text-stone-600 flex items-center justify-center mx-auto text-xl font-bold shadow-inner">

@@ -39,6 +39,7 @@ import {
   setCleanSlateMarker,
   getStoredMenu, saveStoredMenu,
   getStoredSales, saveStoredSales,
+  getStoredDeletedSales, saveStoredDeletedSales,
   getStoredProcurement, saveStoredProcurement,
   getStoredInventory, saveStoredInventory,
   getStoredExpenses, saveStoredExpenses,
@@ -166,6 +167,7 @@ export default function App() {
   // Synchronously load stored states on boot to ensure zero data loss on page refresh
   const [menuItems, setMenuItems] = useState(() => getStoredMenu(activeIdOnBoot));
   const [salesLogs, setSalesLogs] = useState(() => getStoredSales(activeIdOnBoot));
+  const [deletedSalesLogs, setDeletedSalesLogs] = useState(() => getStoredDeletedSales(activeIdOnBoot));
   const [procurementLogs, setProcurementLogs] = useState(() => getStoredProcurement(activeIdOnBoot));
   const [inventoryItems, setInventoryItems] = useState(() => getStoredInventory(activeIdOnBoot));
   const [expenses, setExpenses] = useState(() => getStoredExpenses(activeIdOnBoot));
@@ -215,6 +217,7 @@ export default function App() {
   const [ownerPin, setOwnerPin] = useState(() => getStoredOwnerPin(activeIdOnBoot));
   const [isPinModalOpen, setIsPinModalOpen] = useState(false);
   const [pinModalTargetTab, setPinModalTargetTab] = useState(null);
+  const [pendingPinAction, setPendingPinAction] = useState(null);
 
   // 🌙 Priority 2: Day-End Cash Closing State
   const [dayClosings, setDayClosings] = useState(() => getStoredDayClosings(activeIdOnBoot));
@@ -421,6 +424,7 @@ export default function App() {
 
     setMenuItems(rawMenu);
     setSalesLogs(rawSales);
+    setDeletedSalesLogs(getStoredDeletedSales(activeId));
     setProcurementLogs(rawProc);
     setInventoryItems(rawInv);
     setExpenses(getStoredExpenses(activeId));
@@ -1282,20 +1286,34 @@ export default function App() {
     showToast(`Updated sale log: ${updatedSale.itemName} (${updatedSale.quantitySold} pcs)`);
   };
 
-  const handleDeleteSale = (id) => {
+  const executeDeleteSales = (idsToDelete) => {
+    const idList = Array.isArray(idsToDelete) ? idsToDelete : [idsToDelete];
+    const idSet = new Set(idList);
     const activeId = currentCafe?.cafeId || 'default';
-    const saleToDelete = salesLogs.find(s => s.id === id);
-    const updatedSales = salesLogs.filter(s => s.id !== id);
+    const salesToDelete = salesLogs.filter(s => idSet.has(s.id));
+    if (salesToDelete.length === 0) return;
+
+    const deletedAt = new Date().toISOString();
+    const trashedEntries = salesToDelete.map(s => ({ ...s, deletedAt }));
+    const updatedTrash = [...trashedEntries, ...deletedSalesLogs];
+    setDeletedSalesLogs(updatedTrash);
+    saveStoredDeletedSales(updatedTrash, activeId);
+
+    const updatedSales = salesLogs.filter(s => !idSet.has(s.id));
     setSalesLogs(updatedSales);
     saveStoredSales(updatedSales, activeId);
-    if (isFirebaseConfigured()) deleteSingleSale(id, activeId);
+    if (isFirebaseConfigured()) {
+      salesToDelete.forEach(s => deleteSingleSale(s.id, activeId));
+    }
 
-    // Restore all recipe ingredients for the deleted sale
-    if (saleToDelete) {
+    // Restore all recipe ingredients for all deleted sales
+    let nextInv = [...inventoryItems];
+    let stockChanged = false;
+    salesToDelete.forEach(saleToDelete => {
       const targetMenuItem = menuItems.find(m => m.id === saleToDelete.itemId || m.name === saleToDelete.itemName);
       if (targetMenuItem && Array.isArray(targetMenuItem.recipe) && targetMenuItem.recipe.length > 0) {
         const returnUnits = Number(saleToDelete.quantitySold) || 1;
-        const updatedInv = inventoryItems.map(invItem => {
+        nextInv = nextInv.map(invItem => {
           const recipeMatch = targetMenuItem.recipe.find(r => {
             const matched = findMatchingInventoryItem(r.ingredientId, [invItem]) ||
               findMatchingInventoryItem(r.name, [invItem]);
@@ -1305,14 +1323,98 @@ export default function App() {
             const returnInRecipe = (Number(recipeMatch.quantity) || 0) * returnUnits;
             const returnAmount = convertQuantity(returnInRecipe, recipeMatch.unit, invItem.unit);
             const restored = addStockBatchFIFO(invItem, returnAmount, Number(invItem.unitCost) || 0);
+            stockChanged = true;
             return { ...restored, _syncPending: true };
           }
           return invItem;
         });
-        updateInventory(updatedInv);
       }
-      showToast(`Removed sale log for "${saleToDelete.itemName}" & restored raw material stock`);
+    });
+    if (stockChanged) {
+      updateInventory(nextInv);
     }
+
+    const label = salesToDelete.length === 1
+      ? `"${salesToDelete[0].itemName}"`
+      : `Order (${salesToDelete.length} items)`;
+    showToast(`🗑️ ${label} Trash me move ho gaya & stock restore ho gaya`);
+  };
+
+  const handleDeleteSale = (id) => {
+    const saleToDelete = salesLogs.find(s => s.id === id);
+    if (!saleToDelete) return;
+    setPendingPinAction({
+      type: 'delete_sales',
+      ids: [id],
+      title: 'Order Delete Pass PIN',
+      subtitle: `"${saleToDelete.itemName}" (${saleToDelete.platformOrderId || 'Sale'}) ko delete karke Trash me bhejne ke liye 4-digit Pass PIN dalein.`
+    });
+    setIsPinModalOpen(true);
+  };
+
+  const handleDeleteOrderSales = (ids, tokenLabel = '') => {
+    if (!ids || ids.length === 0) return;
+    setPendingPinAction({
+      type: 'delete_sales',
+      ids,
+      title: 'Order Delete Pass PIN',
+      subtitle: `Token ${tokenLabel ? `"${tokenLabel}" ` : ''}ko delete karke Trash me bhejne ke liye 4-digit Pass PIN dalein.`
+    });
+    setIsPinModalOpen(true);
+  };
+
+  const handleRestoreTrashedSales = (ids) => {
+    const idList = Array.isArray(ids) ? ids : [ids];
+    const idSet = new Set(idList);
+    const activeId = currentCafe?.cafeId || 'default';
+    const itemsToRestore = deletedSalesLogs.filter(s => idSet.has(s.id));
+    if (itemsToRestore.length === 0) return;
+
+    const restoredSales = itemsToRestore.map(({ deletedAt, ...rest }) => ({
+      ...rest,
+      _syncPending: true
+    }));
+
+    const nextSales = [...restoredSales, ...salesLogs];
+    setSalesLogs(nextSales);
+    saveStoredSales(nextSales, activeId);
+
+    const nextTrash = deletedSalesLogs.filter(s => !idSet.has(s.id));
+    setDeletedSalesLogs(nextTrash);
+    saveStoredDeletedSales(nextTrash, activeId);
+
+    const { updatedInv } = applyInventoryDeductionForSales(restoredSales, inventoryItems);
+    updateInventory(updatedInv);
+
+    if (isFirebaseConfigured()) {
+      syncCloudSales(restoredSales, activeId).then((ok) => {
+        markItemsSynced(setSalesLogs, saveStoredSales, activeId, new Set(restoredSales.map(s => String(s.id))), ok, 'order');
+      });
+    }
+
+    showToast(`♻️ ${restoredSales.length === 1 ? `"${restoredSales[0].itemName}"` : `Order (${restoredSales.length} items)`} Trash se restore ho gaya!`);
+  };
+
+  const handlePermanentDeleteTrash = (ids) => {
+    const idList = Array.isArray(ids) ? ids : [ids];
+    if (idList.length === 0) return;
+    setPendingPinAction({
+      type: 'permanent_delete_trash',
+      ids: idList,
+      title: 'Permanent Delete Pass PIN',
+      subtitle: 'Trash se hamesha ke liye delete karne ke liye 4-digit Pass PIN dalein.'
+    });
+    setIsPinModalOpen(true);
+  };
+
+  const handleClearAllTrash = () => {
+    if (deletedSalesLogs.length === 0) return;
+    setPendingPinAction({
+      type: 'clear_trash',
+      title: 'Empty Trash Pass PIN',
+      subtitle: 'Pura Trash hamesha ke liye clear karne ke liye 4-digit Pass PIN dalein.'
+    });
+    setIsPinModalOpen(true);
   };
 
   // 🛒 Procurement Handlers (Purchases automatically increase raw material stock with Unit Conversion & Smart Alias Matching)
@@ -1870,6 +1972,26 @@ export default function App() {
 
   const handleUnlockPinSuccess = () => {
     setIsPinModalOpen(false);
+    if (pendingPinAction) {
+      const action = pendingPinAction;
+      setPendingPinAction(null);
+      const activeId = currentCafe?.cafeId || 'default';
+      if (action.type === 'delete_sales') {
+        executeDeleteSales(action.ids);
+      } else if (action.type === 'permanent_delete_trash') {
+        const idSet = new Set(action.ids);
+        const nextTrash = deletedSalesLogs.filter(s => !idSet.has(s.id));
+        setDeletedSalesLogs(nextTrash);
+        saveStoredDeletedSales(nextTrash, activeId);
+        showToast('🗑️ Trash se permanently delete ho gaya');
+      } else if (action.type === 'clear_trash') {
+        setDeletedSalesLogs([]);
+        saveStoredDeletedSales([], activeId);
+        showToast('🗑️ Pura Trash clear ho gaya');
+      }
+      return;
+    }
+
     setIsStaffMode(false);
     if (pinModalTargetTab) {
       setActiveTab(pinModalTargetTab);
@@ -2274,6 +2396,11 @@ export default function App() {
             onAddBatchSales={handleAddBatchSales}
             onUpdateSale={handleUpdateSale}
             onDeleteSale={handleDeleteSale}
+            onDeleteOrderSales={handleDeleteOrderSales}
+            deletedSalesLogs={deletedSalesLogs}
+            onRestoreTrashedSales={handleRestoreTrashedSales}
+            onPermanentDeleteTrash={handlePermanentDeleteTrash}
+            onClearAllTrash={handleClearAllTrash}
             onOpenExportModal={() => setIsExportModalOpen(true)}
             onAddSettlement={handleAddSettlement}
             onDeleteSettlement={handleDeleteSettlement}
@@ -2649,12 +2776,13 @@ export default function App() {
         onClose={() => {
           setIsPinModalOpen(false);
           setPinModalTargetTab(null);
+          setPendingPinAction(null);
         }}
         onSuccessUnlock={handleUnlockPinSuccess}
         currentPin={ownerPin}
         onUpdatePin={handleUpdateOwnerPin}
-        title="Owner PIN Lock"
-        subtitle="Owner financial P&L, stock adjustments, and cafe expenses are protected in Staff Mode."
+        title={pendingPinAction?.title || 'Owner PIN Lock'}
+        subtitle={pendingPinAction?.subtitle || 'Owner financial P&L, stock adjustments, and cafe expenses are protected in Staff Mode.'}
       />
 
       {/* 🌙 Priority 2: Day-End Cash Closing Modal (Z-Report) */}
