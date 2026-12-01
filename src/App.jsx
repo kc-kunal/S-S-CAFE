@@ -32,6 +32,7 @@ import {
 } from './utils/auth';
 import { triggerAutomaticStockAlerts, sendTelegramNewOrderAlert } from './utils/telegramAlert';
 import { playOrderChime } from './utils/audioAlert';
+import { normalizeReceiptData, printThermalReceiptDirectly } from './utils/thermalPrinter';
 import {
   setCurrentCafeId,
   getCurrentCafeId,
@@ -1973,6 +1974,9 @@ export default function App() {
     showToast(`Order Placed for Table #${newOrder.tableNumber}!`);
   };
 
+  // Keep ref to avoid redundant auto-settlements of customer UPI payments on counter POS
+  const autoSettledUpiIdsRef = useRef(new Set());
+
   const handleUpdateDiningOrderStatus = (orderId, newStatus) => {
     const activeId = currentCafe?.cafeId || 'default';
     const updated = diningOrders.map(o => o.id === orderId ? { ...o, status: newStatus, _syncPending: true } : o);
@@ -1989,47 +1993,201 @@ export default function App() {
     showToast(`Table #${target ? target.tableNumber : ''} Order: ${newStatus.toUpperCase()}`);
   };
 
-  const handleCustomerMarkUpiPaid = (orderId) => {
+  const handleCancelDiningOrder = async (orderId, cancelReason = '', cancelledBy = 'counter') => {
     const activeId = getInitialCafeParam() || currentCafe?.cafeId || 'default';
-    const updated = diningOrders.map(o => o.id === orderId ? { ...o, paymentPreference: 'UPI Paid (Customer)', _syncPending: true } : o);
+    const cleanReason = String(cancelReason || '').trim() || (cancelledBy === 'customer' ? 'Cancelled by customer' : 'Cancelled by counter');
+    const nowIso = new Date().toISOString();
+
+    const updated = diningOrders.map(o =>
+      o.id === orderId
+        ? {
+            ...o,
+            status: 'cancelled',
+            cancelReason: cleanReason,
+            cancelledBy,
+            cancelledAt: nowIso,
+            _syncPending: true
+          }
+        : o
+    );
     setDiningOrders(updated);
     saveStoredDiningOrders(updated, activeId);
 
     const target = updated.find(o => o.id === orderId);
     if (target && isFirebaseConfigured()) {
-      syncSingleDiningOrder(target, activeId).then((ok) => {
-        markItemsSynced(setDiningOrders, saveStoredDiningOrders, activeId, new Set([String(target.id)]), ok, 'customer payment');
-      });
+      const ok = await syncSingleDiningOrder(target, activeId);
+      markItemsSynced(setDiningOrders, saveStoredDiningOrders, activeId, new Set([String(target.id)]), ok, 'cancel dining order');
     }
 
-    showToast('Payment confirmation sent to counter!');
+    showToast(`❌ Table #${target ? target.tableNumber : ''} Order Cancelled (${cleanReason})`);
+  };
+
+  const handleCustomerMarkUpiPaid = async (orderId) => {
+    const activeId = getInitialCafeParam() || currentCafe?.cafeId || 'default';
+    const paidAt = new Date().toISOString();
+    const updated = diningOrders.map(o =>
+      o.id === orderId
+        ? {
+            ...o,
+            status: 'billed',
+            paymentPreference: 'UPI Paid (Customer)',
+            paidAt,
+            _syncPending: true
+          }
+        : o
+    );
+    setDiningOrders(updated);
+    saveStoredDiningOrders(updated, activeId);
+
+    const target = updated.find(o => o.id === orderId);
+    if (target && isFirebaseConfigured()) {
+      const ok = await syncSingleDiningOrder(target, activeId);
+      markItemsSynced(setDiningOrders, saveStoredDiningOrders, activeId, new Set([String(target.id)]), ok, 'customer payment');
+    }
+
+    showToast('Payment completed! Bill printing & order moved to completed.');
   };
 
   const handleSettleDiningOrderToSales = (order, paymentMode = 'Cash') => {
     if (!order || !order.items || order.items.length === 0) return;
 
-    // Atomically commit all items to daily sales via handleAddBatchSales to avoid state closure overwrite
-    const salesBatch = order.items.map((item, idx) => ({
-      id: `sale-dining-${Date.now()}-${idx}-${Math.random().toString(36).substr(2, 4)}`,
-      itemId: item.id,
-      itemName: item.name,
-      category: item.category || 'General',
-      quantitySold: Number(item.quantity) || 1,
-      sellingPrice: item.price,
-      costPrice: item.costPrice || 0,
-      totalRevenue: item.total || (item.price * (item.quantity || 1)),
-      totalCost: (item.costPrice || 0) * (item.quantity || 1),
-      paymentMethod: paymentMode,
-      platformOrderId: `Table #${order.tableNumber}`,
-      date: new Date().toISOString().split('T')[0],
-      createdAt: new Date().toISOString()
-    }));
+    // Prevent duplicate punch if already punched for this diningOrderId
+    const alreadyPunched = salesLogs.some(s => String(s.diningOrderId) === String(order.id));
+    if (!alreadyPunched) {
+      const salesBatch = order.items.map((item, idx) => ({
+        id: `sale-dining-${Date.now()}-${idx}-${Math.random().toString(36).substr(2, 4)}`,
+        diningOrderId: order.id,
+        itemId: item.id,
+        itemName: item.name,
+        category: item.category || 'General',
+        quantitySold: Number(item.quantity) || 1,
+        sellingPrice: Number(item.price ?? item.sellingPrice ?? 0),
+        costPrice: item.costPrice || 0,
+        totalRevenue: item.total || (Number(item.price ?? item.sellingPrice ?? 0) * (item.quantity || 1)),
+        totalCost: (item.costPrice || 0) * (item.quantity || 1),
+        paymentMethod: paymentMode,
+        platformOrderId: `Table #${order.tableNumber}`,
+        date: new Date().toISOString().split('T')[0],
+        createdAt: new Date().toISOString()
+      }));
 
-    handleAddBatchSales(salesBatch);
+      handleAddBatchSales(salesBatch);
+    }
 
-    handleUpdateDiningOrderStatus(order.id, 'billed');
-    showToast(`✅ Table #${order.tableNumber} Order Settled & Punched to Daily Sales!`);
+    autoSettledUpiIdsRef.current.add(String(order.id));
+    const activeId = currentCafe?.cafeId || 'default';
+    const updated = diningOrders.map(o =>
+      o.id === order.id
+        ? { ...o, status: 'billed', counterSettled: true, counterBillPrinted: true, _syncPending: true }
+        : o
+    );
+    setDiningOrders(updated);
+    saveStoredDiningOrders(updated, activeId);
+    const target = updated.find(o => o.id === order.id);
+    if (target && isFirebaseConfigured()) {
+      syncSingleDiningOrder(target, activeId).then((ok) => {
+        markItemsSynced(setDiningOrders, saveStoredDiningOrders, activeId, new Set([String(target.id)]), ok, 'dining settle');
+      });
+    }
+
+    showToast(`✅ Table #${order.tableNumber} Order Completed & Punched to Daily Sales!`);
   };
+
+  // Auto-complete & directly print counter bill when customer completes UPI payment on mobile
+  useEffect(() => {
+    if (isCustomerMode || (!currentUser && !isDemoMode) || !currentCafe?.cafeId) return;
+
+    const pendingUpiOrders = diningOrders.filter(o =>
+      o.paymentPreference === 'UPI Paid (Customer)' &&
+      !o.counterSettled &&
+      o.status !== 'cancelled' &&
+      !autoSettledUpiIdsRef.current.has(String(o.id)) &&
+      Array.isArray(o.items) &&
+      o.items.length > 0
+    );
+
+    if (pendingUpiOrders.length === 0) return;
+
+    const activeId = currentCafe.cafeId;
+    const allSalesToPunch = [];
+    const settledIds = new Set();
+
+    pendingUpiOrders.forEach(order => {
+      const idStr = String(order.id);
+      autoSettledUpiIdsRef.current.add(idStr);
+      settledIds.add(idStr);
+
+      const alreadyInSales = salesLogs.some(s => String(s.diningOrderId) === idStr);
+      if (!alreadyInSales) {
+        order.items.forEach((item, idx) => {
+          const unitPrice = Number(item.price ?? item.sellingPrice ?? 0);
+          const qty = Number(item.quantity) || 1;
+          allSalesToPunch.push({
+            id: `sale-dining-${Date.now()}-${idx}-${Math.random().toString(36).substr(2, 4)}`,
+            diningOrderId: order.id,
+            itemId: item.id,
+            itemName: item.name,
+            category: item.category || 'General',
+            quantitySold: qty,
+            sellingPrice: unitPrice,
+            costPrice: item.costPrice || 0,
+            totalRevenue: item.total || (unitPrice * qty),
+            totalCost: (item.costPrice || 0) * qty,
+            paymentMethod: 'Online',
+            platformOrderId: `Table #${order.tableNumber}`,
+            date: new Date().toISOString().split('T')[0],
+            createdAt: new Date().toISOString()
+          });
+        });
+      }
+    });
+
+    if (allSalesToPunch.length > 0) {
+      handleAddBatchSales(allSalesToPunch);
+    }
+
+    const updatedOrders = diningOrders.map(o =>
+      settledIds.has(String(o.id))
+        ? { ...o, status: 'billed', counterSettled: true, counterBillPrinted: true, _syncPending: true }
+        : o
+    );
+    setDiningOrders(updatedOrders);
+    saveStoredDiningOrders(updatedOrders, activeId);
+
+    if (isFirebaseConfigured()) {
+      updatedOrders
+        .filter(o => settledIds.has(String(o.id)))
+        .forEach(target => {
+          syncSingleDiningOrder(target, activeId).then((ok) => {
+            markItemsSynced(setDiningOrders, saveStoredDiningOrders, activeId, new Set([String(target.id)]), ok, 'auto settle upi');
+          });
+        });
+    }
+
+    // Direct thermal bill print at counter for each newly paid order
+    pendingUpiOrders.forEach(order => {
+      const receiptData = normalizeReceiptData(
+        {
+          ...order,
+          tokenOrBillNo: `Table #${order.tableNumber}`,
+          tableNumber: order.tableNumber,
+          orderType: 'Dine-In',
+          paymentMethod: 'Online',
+          customerPhone: order.customerPhone || ''
+        },
+        currentCafe
+      );
+      if (receiptData) {
+        printThermalReceiptDirectly(receiptData, currentCafe, {
+          paperWidth: '58mm',
+          isKot: false,
+          showUpiQr: true,
+          showGst: true
+        });
+      }
+      showToast(`🖨️ Table #${order.tableNumber} UPI Payment Received — Order Completed & Counter Bill Printed!`);
+    });
+  }, [diningOrders, isCustomerMode, currentUser, isDemoMode, currentCafe?.cafeId]);
 
   const handleDeleteDiningOrder = (orderId) => {
     const activeId = currentCafe?.cafeId || 'default';
@@ -2165,6 +2323,7 @@ export default function App() {
         cafeProfile={currentCafe}
         onSubmitOrder={handleCustomerPlaceOrder}
         onMarkOrderPaid={handleCustomerMarkUpiPaid}
+        onCancelOrder={handleCancelDiningOrder}
         onSwitchToAdmin={() => {
           setIsCustomerMode(false);
           try {
@@ -2516,6 +2675,7 @@ export default function App() {
             currentCafe={currentCafe}
             onUpdateOrderStatus={handleUpdateDiningOrderStatus}
             onSettleOrderToSales={handleSettleDiningOrderToSales}
+            onCancelOrder={handleCancelDiningOrder}
             onDeleteOrder={handleDeleteDiningOrder}
             onPreviewCustomerView={(tableNum) => {
               setCustomerTableNumber(tableNum);

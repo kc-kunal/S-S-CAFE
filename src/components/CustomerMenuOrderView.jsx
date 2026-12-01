@@ -11,10 +11,8 @@ import {
   Clock,
   UtensilsCrossed,
   ArrowLeft,
-  QrCode,
   Smartphone,
   Store,
-  Copy,
   LayoutGrid,
   List,
   ShieldCheck,
@@ -22,12 +20,12 @@ import {
   Receipt,
   ChevronRight,
   AlertCircle,
+  XCircle,
 } from 'lucide-react';
 import { checkItemStock } from '../utils/storage';
 import { getItemImageUrl, isItemVeg, DEFAULT_FOOD_IMAGE } from '../utils/foodImages';
 import {
   buildUpiPaymentUri,
-  generateDynamicUpiQrDataUrl,
   resolveEffectiveUpiId,
 } from '../utils/thermalPrinter';
 
@@ -85,6 +83,7 @@ export default function CustomerMenuOrderView({
   cafeProfile = null,
   onSubmitOrder,
   onMarkOrderPaid,
+  onCancelOrder,
   onSwitchToAdmin,
   cafeName = 'S&S Cafe',
 }) {
@@ -122,9 +121,11 @@ export default function CustomerMenuOrderView({
   });
   const [showTrackerScreen, setShowTrackerScreen] = useState(() => Boolean(trackedSnapshot));
   const [justSubmitted, setJustSubmitted] = useState(false);
-  const [upiQrDataUrl, setUpiQrDataUrl] = useState('');
-  const [copiedUpi, setCopiedUpi] = useState(false);
+  const [upiAppOpened, setUpiAppOpened] = useState(false);
   const [markingPaid, setMarkingPaid] = useState(false);
+  const [showCustomerCancelBox, setShowCustomerCancelBox] = useState(false);
+  const [customerCancelReason, setCustomerCancelReason] = useState('Changed mind');
+  const [cancellingMobile, setCancellingMobile] = useState(false);
 
   // Sync trackedSnapshot with localStorage
   useEffect(() => {
@@ -184,6 +185,8 @@ export default function CustomerMenuOrderView({
       paymentPreference: pref,
       customerName: liveSyncedOrder?.customerName || trackedSnapshot?.customerName || '',
       customerNotes: liveSyncedOrder?.customerNotes || trackedSnapshot?.customerNotes || '',
+      cancelReason: liveSyncedOrder?.cancelReason || trackedSnapshot?.cancelReason || '',
+      cancelledBy: liveSyncedOrder?.cancelledBy || trackedSnapshot?.cancelledBy || '',
       createdAt: liveSyncedOrder?.createdAt || trackedSnapshot?.createdAt,
       isSynced: Boolean(liveSyncedOrder),
     };
@@ -207,31 +210,6 @@ export default function CustomerMenuOrderView({
       cafeProfile
     );
   }, [activeOrderView, effectiveUpiId, cafeName, normalizedTable, cafeProfile]);
-
-  useEffect(() => {
-    let active = true;
-    if (!activeOrderView || !effectiveUpiId || activeOrderView.totalAmount <= 0) {
-      setUpiQrDataUrl('');
-      return;
-    }
-    const refLabel = activeOrderView.id
-      ? `TBL${normalizedTable}-${String(activeOrderView.id).slice(-5)}`
-      : `TBL${normalizedTable}`;
-
-    generateDynamicUpiQrDataUrl(
-      effectiveUpiId,
-      cafeName,
-      activeOrderView.totalAmount,
-      refLabel,
-      cafeProfile
-    ).then((url) => {
-      if (active && url) setUpiQrDataUrl(url);
-    });
-
-    return () => {
-      active = false;
-    };
-  }, [activeOrderView?.id, activeOrderView?.totalAmount, effectiveUpiId, cafeName, normalizedTable, cafeProfile]);
 
   const categories = useMemo(() => {
     const cats = new Set(menuItems.map((i) => i.category).filter(Boolean));
@@ -343,17 +321,6 @@ export default function CustomerMenuOrderView({
     }
   };
 
-  const handleCopyUpi = async () => {
-    if (!effectiveUpiId) return;
-    try {
-      await navigator.clipboard.writeText(effectiveUpiId);
-      setCopiedUpi(true);
-      setTimeout(() => setCopiedUpi(false), 2000);
-    } catch {
-      // ignore clipboard restrictions
-    }
-  };
-
   const handleNotifyCounterPaid = async () => {
     if (!activeOrderView || markingPaid) return;
     setMarkingPaid(true);
@@ -362,19 +329,46 @@ export default function CustomerMenuOrderView({
         await onMarkOrderPaid(activeOrderView.id);
       }
       setTrackedSnapshot((prev) =>
-        prev ? { ...prev, paymentPreference: 'UPI Paid (Customer)' } : prev
+        prev ? { ...prev, status: 'billed', paymentPreference: 'UPI Paid (Customer)' } : prev
       );
     } finally {
       setMarkingPaid(false);
     }
   };
 
+  const handleCustomerCancel = async () => {
+    if (!activeOrderView || cancellingMobile) return;
+    const reasonText = (customerCancelReason || '').trim() || 'Cancelled by customer';
+    setCancellingMobile(true);
+    try {
+      if (activeOrderView.id && onCancelOrder) {
+        await onCancelOrder(activeOrderView.id, reasonText, 'customer');
+      }
+      setTrackedSnapshot((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: 'cancelled',
+              cancelReason: reasonText,
+              cancelledBy: 'customer',
+            }
+          : prev
+      );
+      setShowCustomerCancelBox(false);
+    } finally {
+      setCancellingMobile(false);
+    }
+  };
+
   const handleClearTrackerAndBrowse = () => {
     setTrackedSnapshot(null);
     setJustSubmitted(false);
+    setShowCustomerCancelBox(false);
+    setUpiAppOpened(false);
     setShowTrackerScreen(false);
   };
 
+  const isCancelled = activeOrderView?.status === 'cancelled';
   const currentRank = STATUS_RANK[activeOrderView?.status || 'pending'] ?? 0;
   const currentStepInfo = TRACKING_STEPS[currentRank] || TRACKING_STEPS[0];
   const isPaidMarked = activeOrderView?.paymentPreference === 'UPI Paid (Customer)';
@@ -415,52 +409,88 @@ export default function CustomerMenuOrderView({
         </header>
 
         <main className="max-w-2xl mx-auto px-3 sm:px-4 pt-4 space-y-3.5">
-          {/* Thank You / Confirmation Card */}
-          <section className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-4 sm:p-5 shadow-sm relative overflow-hidden">
-            <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#C52031] via-[#E11D48] to-[#047857]" />
-            <div className="flex items-start gap-3">
-              <div className="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-[#047857] shrink-0">
-                <CheckCircle2 className="w-6 h-6" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="font-heading font-bold text-base sm:text-lg text-[#1F2937]">
-                    {justSubmitted
-                      ? 'Thank You! Order Placed'
-                      : isBilled
-                        ? 'Thank You for Dining With Us!'
-                        : 'Your Order Status'}
-                  </h2>
-                  <span
-                    className={`text-[10px] sm:text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full border ${
-                      isBilled
-                        ? 'bg-emerald-50 text-[#047857] border-emerald-200'
-                        : activeOrderView.status === 'served'
-                          ? 'bg-[#F5F6F8] text-[#1D2530] border-[#E5E7EB]'
-                          : activeOrderView.status === 'preparing'
-                            ? 'bg-amber-50 text-amber-800 border-amber-200'
-                            : 'bg-[#FDF5F6] text-[#C52031] border-[#F5C6CB]'
-                    }`}
-                  >
-                    {currentStepInfo.label}
-                  </span>
+          {/* Thank You / Cancellation Hero Card */}
+          {isCancelled ? (
+            <section className="bg-[#FFFFFF] border border-[#F5C6CB] rounded-2xl p-4 sm:p-5 shadow-sm relative overflow-hidden">
+              <div className="absolute top-0 left-0 right-0 h-1 bg-[#C52031]" />
+              <div className="flex items-start gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-[#FDF5F6] border border-[#F5C6CB] flex items-center justify-center text-[#C52031] shrink-0">
+                  <XCircle className="w-6 h-6" />
                 </div>
-                <p className="text-xs sm:text-sm text-[#4B5563] mt-1">
-                  {activeOrderView.customerName
-                    ? `Hi ${activeOrderView.customerName}, order received for `
-                    : 'Order received for '}
-                  <strong className="text-[#1F2937]">Table #{normalizedTable}</strong>
-                  {' • '}
-                  <strong className="text-[#C52031] font-heading">
-                    ₹{activeOrderView.totalAmount.toFixed(2)}
-                  </strong>
-                </p>
-                <p className="text-xs text-[#6B7280] mt-1">{currentStepInfo.sublabel}</p>
+                <div className="flex-1 min-w-0 space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="font-heading font-bold text-base sm:text-lg text-[#C52031]">
+                      Order Cancelled — Sorry for the Inconvenience
+                    </h2>
+                    <span className="text-[10px] sm:text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full border bg-[#FDF5F6] text-[#C52031] border-[#F5C6CB]">
+                      Cancelled
+                    </span>
+                  </div>
+                  <p className="text-xs sm:text-sm text-[#4B5563]">
+                    We sincerely apologize for the inconvenience caused. Your order for{' '}
+                    <strong className="text-[#1F2937]">Table #{normalizedTable}</strong> (₹{activeOrderView.totalAmount.toFixed(2)}) has been cancelled
+                    {activeOrderView.cancelledBy === 'customer' ? ' as requested.' : ' by the counter.'}
+                  </p>
+                  <div className="p-3 rounded-xl bg-[#FDF5F6] border border-[#F5C6CB] text-xs text-[#7F1D1D]">
+                    <strong className="uppercase text-[10px] tracking-wider block text-[#C52031] mb-0.5">
+                      Cancellation Reason:
+                    </strong>
+                    <span>{activeOrderView.cancelReason || 'Order could not be fulfilled at this moment.'}</span>
+                  </div>
+                  <p className="text-xs text-[#6B7280]">
+                    Please feel free to browse the menu and place a fresh order or speak with our counter staff.
+                  </p>
+                </div>
               </div>
-            </div>
-          </section>
+            </section>
+          ) : (
+            <section className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-4 sm:p-5 shadow-sm relative overflow-hidden">
+              <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#C52031] via-[#E11D48] to-[#047857]" />
+              <div className="flex items-start gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-[#047857] shrink-0">
+                  <CheckCircle2 className="w-6 h-6" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="font-heading font-bold text-base sm:text-lg text-[#1F2937]">
+                      {justSubmitted
+                        ? 'Thank You! Order Placed'
+                        : isBilled
+                          ? 'Thank You for Dining With Us!'
+                          : 'Your Order Status'}
+                    </h2>
+                    <span
+                      className={`text-[10px] sm:text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full border ${
+                        isBilled
+                          ? 'bg-emerald-50 text-[#047857] border-emerald-200'
+                          : activeOrderView.status === 'served'
+                            ? 'bg-[#F5F6F8] text-[#1D2530] border-[#E5E7EB]'
+                            : activeOrderView.status === 'preparing'
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : 'bg-[#FDF5F6] text-[#C52031] border-[#F5C6CB]'
+                      }`}
+                    >
+                      {currentStepInfo.label}
+                    </span>
+                  </div>
+                  <p className="text-xs sm:text-sm text-[#4B5563] mt-1">
+                    {activeOrderView.customerName
+                      ? `Hi ${activeOrderView.customerName}, order received for `
+                      : 'Order received for '}
+                    <strong className="text-[#1F2937]">Table #{normalizedTable}</strong>
+                    {' • '}
+                    <strong className="text-[#C52031] font-heading">
+                      ₹{activeOrderView.totalAmount.toFixed(2)}
+                    </strong>
+                  </p>
+                  <p className="text-xs text-[#6B7280] mt-1">{currentStepInfo.sublabel}</p>
+                </div>
+              </div>
+            </section>
+          )}
 
-          {/* Live 4-Step Order Tracker */}
+          {/* Live 4-Step Order Tracker (Hidden when cancelled) */}
+          {!isCancelled && (
           <section className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-4 sm:p-5 shadow-sm">
             <div className="flex items-center justify-between gap-2 mb-4">
               <h3 className="font-heading font-bold text-xs sm:text-sm text-[#1F2937] uppercase tracking-wider flex items-center gap-2">
@@ -525,14 +555,76 @@ export default function CustomerMenuOrderView({
                 );
               })}
             </div>
-          </section>
 
-          {/* Payment Options Section */}
+            {/* Mobile Cancel Order while still Pending */}
+            {activeOrderView.status === 'pending' && onCancelOrder && (
+              <div className="mt-4 pt-3.5 border-t border-[#E5E7EB]">
+                {!showCustomerCancelBox ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowCustomerCancelBox(true)}
+                    className="text-xs font-semibold text-[#C52031] hover:underline flex items-center gap-1"
+                  >
+                    <XCircle className="w-3.5 h-3.5" />
+                    Need to cancel this order? Cancel Order
+                  </button>
+                ) : (
+                  <div className="p-3 rounded-xl bg-[#FDF5F6] border border-[#F5C6CB] space-y-2.5">
+                    <p className="text-xs font-bold text-[#1F2937]">Cancel Reason:</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {['Changed mind', 'Ordered by mistake', 'Want to modify items'].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setCustomerCancelReason(preset)}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+                            customerCancelReason === preset
+                              ? 'bg-[#C52031] text-white border-[#C52031]'
+                              : 'bg-white text-[#4B5563] border-[#E5E7EB]'
+                          }`}
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      type="text"
+                      value={customerCancelReason}
+                      onChange={(e) => setCustomerCancelReason(e.target.value)}
+                      placeholder="Enter cancel reason..."
+                      className="w-full px-3 py-2 rounded-lg bg-white border border-[#E5E7EB] text-xs focus:border-[#C52031] focus:outline-none"
+                    />
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowCustomerCancelBox(false)}
+                        className="px-3 py-1.5 rounded-lg bg-white border border-[#E5E7EB] text-xs font-semibold text-[#4B5563]"
+                      >
+                        Keep Order
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleCustomerCancel}
+                        disabled={cancellingMobile}
+                        className="px-3 py-1.5 rounded-lg bg-[#C52031] text-white text-xs font-bold disabled:opacity-60"
+                      >
+                        {cancellingMobile ? 'Cancelling...' : 'Confirm Cancel'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+          )}
+
+          {/* Payment Options Section (Hidden when cancelled — UPI App Button ONLY, no QR/UPI ID exposed) */}
+          {!isCancelled && (
           <section className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <h3 className="font-heading font-bold text-xs sm:text-sm text-[#1F2937] uppercase tracking-wider flex items-center gap-2">
-                  <QrCode className="w-4 h-4 text-[#C52031] shrink-0" />
+                  <Smartphone className="w-4 h-4 text-[#C52031] shrink-0" />
                   Payment Options
                 </h3>
                 <p className="text-xs text-[#6B7280] mt-0.5 truncate">
@@ -544,79 +636,47 @@ export default function CustomerMenuOrderView({
               </span>
             </div>
 
-            {isBilled ? (
-              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center gap-3 text-emerald-900 text-xs sm:text-sm font-medium">
-                <ShieldCheck className="w-5 h-5 text-[#047857] shrink-0" />
-                <span>Your bill has been marked as settled by the counter. Visit again soon!</span>
-              </div>
-            ) : isPaidMarked ? (
+            {isBilled || isPaidMarked ? (
               <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center gap-3 text-emerald-900 text-xs sm:text-sm">
-                <CheckCircle2 className="w-5 h-5 text-[#047857] shrink-0" />
+                <ShieldCheck className="w-5 h-5 text-[#047857] shrink-0" />
                 <div>
-                  <p className="font-bold">Payment Notification Sent to Counter</p>
+                  <p className="font-bold">Payment Completed & Order Marked Done</p>
                   <p className="text-xs text-emerald-800">
-                    Staff can now see your UPI payment confirmation for Table #{normalizedTable}.
+                    Counter bill has been triggered for Table #{normalizedTable}. Thank you for visiting!
                   </p>
                 </div>
               </div>
             ) : effectiveUpiId ? (
-              <div className="space-y-3.5">
+              <div className="space-y-3">
                 {upiPaymentUri && (
                   <a
                     href={upiPaymentUri}
-                    className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#C52031] hover:bg-[#A91B2A] text-white font-heading font-bold text-xs sm:text-sm shadow-sm transition-colors text-center"
+                    onClick={() => setUpiAppOpened(true)}
+                    className="w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl bg-[#C52031] hover:bg-[#A91B2A] text-white font-heading font-bold text-xs sm:text-sm shadow-sm transition-colors text-center"
                   >
                     <Smartphone className="w-4 h-4 shrink-0" />
                     <span>Pay ₹{activeOrderView.totalAmount.toFixed(2)} via UPI App</span>
                   </a>
                 )}
 
-                <div className="bg-[#F5F6F8] border border-[#E5E7EB] rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row items-center gap-4">
-                  <div className="bg-[#FFFFFF] p-2.5 rounded-xl border border-[#E5E7EB] shadow-sm shrink-0">
-                    {upiQrDataUrl ? (
-                      <img
-                        src={upiQrDataUrl}
-                        alt="UPI Payment QR"
-                        className="w-32 h-32 object-contain"
-                      />
-                    ) : (
-                      <div className="w-32 h-32 flex items-center justify-center text-xs text-[#6B7280]">
-                        Generating QR...
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex-1 w-full text-center sm:text-left space-y-2 min-w-0">
-                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[#047857] text-[11px] font-bold">
-                      <Check className="w-3 h-3 shrink-0" />
-                      ₹{activeOrderView.totalAmount.toFixed(2)} pre-filled on scan
-                    </div>
-                    <p className="text-xs text-[#4B5563]">
-                      Scan via any UPI app (GPay / PhonePe / Paytm) or pay at the counter after dining.
-                    </p>
-                    <div className="flex items-center justify-center sm:justify-start gap-2 pt-1">
-                      <code className="text-xs bg-[#FFFFFF] border border-[#E5E7EB] px-2.5 py-1.5 rounded-lg text-[#1F2937] font-mono truncate max-w-[180px] sm:max-w-[220px]">
-                        {effectiveUpiId}
-                      </code>
-                      <button
-                        type="button"
-                        onClick={handleCopyUpi}
-                        className="px-2.5 py-1.5 rounded-lg bg-[#FFFFFF] hover:bg-[#E5E7EB]/50 border border-[#E5E7EB] text-xs font-semibold text-[#1D2530] flex items-center gap-1 shrink-0"
-                      >
-                        {copiedUpi ? <Check className="w-3.5 h-3.5 text-[#047857]" /> : <Copy className="w-3.5 h-3.5" />}
-                        {copiedUpi ? 'Copied' : 'Copy'}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
                 <button
                   type="button"
                   onClick={handleNotifyCounterPaid}
                   disabled={markingPaid}
-                  className="w-full py-3 px-4 rounded-xl bg-[#1D2530] hover:bg-[#0C1620] text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+                  className={`w-full py-3 px-4 rounded-xl font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60 ${
+                    upiAppOpened
+                      ? 'bg-[#047857] hover:bg-[#065F46] text-white shadow-sm'
+                      : 'bg-[#1D2530] hover:bg-[#0C1620] text-white'
+                  }`}
                 >
                   <Bell className="w-4 h-4 shrink-0" />
-                  <span>{markingPaid ? 'Notifying Counter...' : 'I Have Paid via UPI (Notify Counter)'}</span>
+                  <span>
+                    {markingPaid
+                      ? 'Completing Order...'
+                      : upiAppOpened
+                        ? 'Done Paying? Confirm & Print Counter Bill'
+                        : 'I Have Paid via UPI (Complete & Print Bill)'}
+                  </span>
                 </button>
               </div>
             ) : (
@@ -628,6 +688,7 @@ export default function CustomerMenuOrderView({
               </div>
             )}
           </section>
+          )}
 
           {/* Order Items Summary */}
           <section className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-4 sm:p-5 shadow-sm">
@@ -669,13 +730,13 @@ export default function CustomerMenuOrderView({
               <Plus className="w-4 h-4 text-[#C52031]" />
               Order More Items
             </button>
-            {isBilled && (
+            {(isBilled || isCancelled) && (
               <button
                 type="button"
                 onClick={handleClearTrackerAndBrowse}
                 className="flex-1 py-3 px-4 rounded-xl bg-[#C52031] hover:bg-[#A91B2A] text-white font-heading font-semibold text-sm flex items-center justify-center gap-2 shadow-sm"
               >
-                Start Fresh Order
+                {isCancelled ? 'Order Something Else' : 'Start Fresh Order'}
               </button>
             )}
           </div>
@@ -836,7 +897,7 @@ export default function CustomerMenuOrderView({
                 <div className="flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
                   <p className="font-heading font-bold text-xs sm:text-sm truncate">
-                    {currentStepInfo.label}
+                    {isCancelled ? 'Order Cancelled' : currentStepInfo.label}
                   </p>
                 </div>
                 <p className="text-[11px] sm:text-xs text-slate-300 truncate">
@@ -1233,10 +1294,10 @@ export default function CustomerMenuOrderView({
                         : 'bg-[#F5F6F8] border-[#E5E7EB] text-[#4B5563]'
                     }`}
                   >
-                    <QrCode className="w-4 h-4 mt-0.5 shrink-0" />
+                    <Smartphone className="w-4 h-4 mt-0.5 shrink-0" />
                     <div className="min-w-0">
                       <p className="font-heading font-bold text-xs">Pay Now via UPI</p>
-                      <p className="text-[10px] sm:text-[11px] opacity-80">Scan QR / App</p>
+                      <p className="text-[10px] sm:text-[11px] opacity-80">Direct UPI App</p>
                     </div>
                   </button>
                 </div>

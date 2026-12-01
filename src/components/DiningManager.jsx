@@ -22,8 +22,11 @@ import {
   Volume2,
   VolumeX,
   Settings2,
-  Megaphone
+  Megaphone,
+  AlertCircle,
+  XCircle
 } from 'lucide-react';
+import { normalizeReceiptData, printThermalReceiptDirectly } from '../utils/thermalPrinter';
 import { 
   playOrderChime, 
   playDineInOrderAlert, 
@@ -37,6 +40,7 @@ export default function DiningManager({
   currentCafe,
   onUpdateOrderStatus,
   onSettleOrderToSales,
+  onCancelOrder,
   onDeleteOrder,
   onPreviewCustomerView,
   onOpenAlertSettings,
@@ -61,6 +65,11 @@ export default function DiningManager({
   // Settlement dialog state
   const [settlingOrder, setSettlingOrder] = useState(null);
   const [settlePaymentMode, setSettlePaymentMode] = useState('Cash'); // 'Cash' or 'Online'
+
+  // Cancel reason dialog state
+  const [cancellingOrder, setCancellingOrder] = useState(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelReasonError, setCancelReasonError] = useState('');
 
   // Generate QR codes for all tables
   useEffect(() => {
@@ -139,12 +148,18 @@ export default function DiningManager({
     return diningOrders.filter(o => o.status === 'billed').length;
   }, [diningOrders]);
 
+  const cancelledCount = useMemo(() => {
+    return diningOrders.filter(o => o.status === 'cancelled').length;
+  }, [diningOrders]);
+
   const activeTotalCount = useMemo(() => {
     return diningOrders.filter(o => o.status === 'pending' || o.status === 'preparing' || o.status === 'served').length;
   }, [diningOrders]);
 
   const dineInRevenue = useMemo(() => {
-    return diningOrders.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
+    return diningOrders
+      .filter(o => o.status !== 'cancelled')
+      .reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
   }, [diningOrders]);
 
   // Meesho Order Alert controls
@@ -180,15 +195,26 @@ export default function DiningManager({
       onSettleOrderToSales(currentSettling, currentMode);
     }
 
-    if (printBill && onOpenReceiptPrinter) {
-      onOpenReceiptPrinter({
-        ...currentSettling,
-        tokenOrBillNo: `Table #${currentSettling.tableNumber}`,
-        tableNumber: currentSettling.tableNumber,
-        orderType: 'Dine-In',
-        paymentMethod: currentMode,
-        customerPhone: currentSettling.customerPhone || ''
-      }, 'bill');
+    if (printBill) {
+      const receiptData = normalizeReceiptData(
+        {
+          ...currentSettling,
+          tokenOrBillNo: `Table #${currentSettling.tableNumber}`,
+          tableNumber: currentSettling.tableNumber,
+          orderType: 'Dine-In',
+          paymentMethod: currentMode,
+          customerPhone: currentSettling.customerPhone || ''
+        },
+        currentCafe || {}
+      );
+      if (receiptData) {
+        printThermalReceiptDirectly(receiptData, currentCafe || {}, {
+          paperWidth: '58mm',
+          isKot: false,
+          showUpiQr: true,
+          showGst: true
+        });
+      }
     }
 
     if (showToast) {
@@ -196,6 +222,23 @@ export default function DiningManager({
     }
 
     setSettlingOrder(null);
+  };
+
+  const handleConfirmCancelOrder = () => {
+    if (!cancellingOrder) return;
+    const trimmed = cancelReason.trim();
+    if (!trimmed) {
+      setCancelReasonError('Please select or enter a reason for cancellation.');
+      return;
+    }
+    if (onCancelOrder) {
+      onCancelOrder(cancellingOrder.id, trimmed, 'counter');
+    } else if (onDeleteOrder) {
+      onDeleteOrder(cancellingOrder.id);
+    }
+    setCancellingOrder(null);
+    setCancelReason('');
+    setCancelReasonError('');
   };
 
   // Print all QR cards
@@ -391,6 +434,7 @@ export default function DiningManager({
               { id: 'preparing', label: '🔵 In Kitchen', count: preparingCount },
               { id: 'served', label: '🟣 Served', count: servedCount },
               { id: 'billed', label: '🟢 Billed & Paid', count: billedCount },
+              { id: 'cancelled', label: '❌ Cancelled', count: cancelledCount },
               { id: 'all', label: 'All Orders', count: diningOrders.length }
             ].map(tab => (
               <button
@@ -431,18 +475,21 @@ export default function DiningManager({
                 const isPreparing = order.status === 'preparing';
                 const isServed = order.status === 'served';
                 const isBilled = order.status === 'billed';
+                const isCancelled = order.status === 'cancelled';
 
                 return (
                   <div
                     key={order.id}
                     className={`bg-white rounded-xl p-4 border transition-all flex flex-col justify-between shadow-xs relative overflow-hidden ${
-                      isPending 
-                        ? 'border-[#C52031] ring-2 ring-[#C52031]/20'
-                        : isPreparing
-                          ? 'border-amber-300 ring-1 ring-amber-300/40'
-                          : isServed
-                            ? 'border-[#1D2530]/30'
-                            : 'border-[#E5E7EB] opacity-85'
+                      isCancelled
+                        ? 'border-rose-300 bg-rose-50/20 opacity-90'
+                        : isPending 
+                          ? 'border-[#C52031] ring-2 ring-[#C52031]/20'
+                          : isPreparing
+                            ? 'border-amber-300 ring-1 ring-amber-300/40'
+                            : isServed
+                              ? 'border-[#1D2530]/30'
+                              : 'border-[#E5E7EB] opacity-85'
                     }`}
                   >
                     {/* Top Row: Table Badge & Status */}
@@ -450,13 +497,15 @@ export default function DiningManager({
                       <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#E5E7EB]">
                         <div className="flex items-center gap-2">
                           <span className={`w-9 h-9 rounded-lg font-bold text-xs flex items-center justify-center shadow-2xs ${
-                            isPending 
-                              ? 'bg-[#C52031] text-white' 
-                              : isPreparing
-                              ? 'bg-amber-400 text-[#1F2937]'
-                              : isServed
-                              ? 'bg-[#1D2530] text-white'
-                              : 'bg-[#047857] text-white'
+                            isCancelled
+                              ? 'bg-rose-600 text-white'
+                              : isPending 
+                                ? 'bg-[#C52031] text-white' 
+                                : isPreparing
+                                ? 'bg-amber-400 text-[#1F2937]'
+                                : isServed
+                                ? 'bg-[#1D2530] text-white'
+                                : 'bg-[#047857] text-white'
                           }`}>
                             #{order.tableNumber}
                           </span>
@@ -479,17 +528,19 @@ export default function DiningManager({
                         {/* Status & Payment Badges */}
                         <div className="text-right flex flex-col items-end gap-1">
                           <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
-                            isPending
-                              ? 'bg-[#FDF5F6] text-[#C52031] border border-[#F5C6CB] animate-pulse'
-                              : isPreparing
-                                ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                                : isServed
-                                  ? 'bg-[#F5F6F8] text-[#1D2530] border border-[#E5E7EB]'
-                                  : 'bg-emerald-50 text-[#047857] border border-emerald-200'
+                            isCancelled
+                              ? 'bg-rose-100 text-rose-800 border border-rose-300'
+                              : isPending
+                                ? 'bg-[#FDF5F6] text-[#C52031] border border-[#F5C6CB] animate-pulse'
+                                : isPreparing
+                                  ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                  : isServed
+                                    ? 'bg-[#F5F6F8] text-[#1D2530] border border-[#E5E7EB]'
+                                    : 'bg-emerald-50 text-[#047857] border border-emerald-200'
                           }`}>
-                            {isPending ? '🔴 New Order' : isPreparing ? '🟡 In Kitchen' : isServed ? '⚫ Served' : '🟢 Billed'}
+                            {isCancelled ? '❌ Cancelled' : isPending ? '🔴 New Order' : isPreparing ? '🟡 In Kitchen' : isServed ? '⚫ Served' : '🟢 Billed'}
                           </span>
-                          {order.paymentPreference && (
+                          {order.paymentPreference && !isCancelled && (
                             <span
                               className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                                 order.paymentPreference === 'UPI Paid (Customer)'
@@ -504,6 +555,16 @@ export default function DiningManager({
                           )}
                         </div>
                       </div>
+
+                      {/* Cancel Reason Banner if Cancelled */}
+                      {isCancelled && (
+                        <div className="my-2 p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-900">
+                          <strong className="text-[10px] uppercase font-bold text-rose-700 block">
+                            Cancelled {order.cancelledBy === 'customer' ? 'by Customer' : 'by Counter'}:
+                          </strong>
+                          <span>{order.cancelReason || 'No reason specified'}</span>
+                        </div>
+                      )}
 
                       {/* Customer Note if any */}
                       {order.customerNotes && (
@@ -556,7 +617,7 @@ export default function DiningManager({
                           </button>
                         )}
 
-                        {!isBilled && (
+                        {!isBilled && !isCancelled && (
                           <button
                             onClick={() => setSettlingOrder(order)}
                             className="flex-1 py-1.5 px-2.5 bg-[#C52031] hover:bg-[#A91B2A] text-white rounded-md text-xs font-bold transition-all flex items-center justify-center gap-1 cursor-pointer shadow-2xs active:scale-95"
@@ -564,6 +625,13 @@ export default function DiningManager({
                             <Receipt className="w-3.5 h-3.5" />
                             <span>Punch Bill (₹{order.totalAmount})</span>
                           </button>
+                        )}
+
+                        {isCancelled && (
+                          <div className="w-full text-center py-1.5 bg-rose-50 text-rose-800 font-bold text-xs rounded-xl border border-rose-200 flex items-center justify-center gap-1.5">
+                            <XCircle className="w-3.5 h-3.5 text-rose-600" />
+                            <span>Order Cancelled</span>
+                          </div>
                         )}
 
                         {isBilled && (
@@ -577,38 +645,55 @@ export default function DiningManager({
                       {/* Quick Print & Cancel Row */}
                       <div className="flex items-center justify-between pt-1">
                         <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => onOpenReceiptPrinter && onOpenReceiptPrinter(order, 'kot')}
-                            className="px-2 py-0.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer"
-                            title="Print Kitchen Order Ticket (KOT)"
-                          >
-                            <ChefHat className="w-3 h-3 text-amber-700" />
-                            <span>KOT</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onOpenReceiptPrinter && onOpenReceiptPrinter(order, 'bill')}
-                            className="px-2 py-0.5 bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer"
-                            title="Print Thermal Bill Slip"
-                          >
-                            <Printer className="w-3 h-3 text-stone-700" />
-                            <span>Bill Slip</span>
-                          </button>
+                          {!isCancelled && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => onOpenReceiptPrinter && onOpenReceiptPrinter(order, 'kot')}
+                                className="px-2 py-0.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                                title="Print Kitchen Order Ticket (KOT)"
+                              >
+                                <ChefHat className="w-3 h-3 text-amber-700" />
+                                <span>KOT</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onOpenReceiptPrinter && onOpenReceiptPrinter(order, 'bill')}
+                                className="px-2 py-0.5 bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                                title="Print Thermal Bill Slip"
+                              >
+                                <Printer className="w-3 h-3 text-stone-700" />
+                                <span>Bill Slip</span>
+                              </button>
+                            </>
+                          )}
                         </div>
 
-                        {!isBilled && (
+                        {!isBilled && !isCancelled && (
                           <button
+                            type="button"
                             onClick={() => {
-                              if (confirm(`Table #${order.tableNumber} ka order cancel/delete karna chahte hain?`)) {
-                                onDeleteOrder(order.id);
-                              }
+                              setCancellingOrder(order);
+                              setCancelReason('');
+                              setCancelReasonError('');
                             }}
+                            className="text-[10px] text-rose-600 hover:text-rose-700 font-bold flex items-center gap-0.5 cursor-pointer"
+                            title="Cancel Order with Reason"
+                          >
+                            <XCircle className="w-3 h-3" />
+                            <span>Cancel Order</span>
+                          </button>
+                        )}
+
+                        {isCancelled && onDeleteOrder && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteOrder(order.id)}
                             className="text-[10px] text-stone-400 hover:text-red-600 flex items-center gap-0.5 cursor-pointer"
-                            title="Cancel Order"
+                            title="Remove Cancelled Log"
                           >
                             <Trash2 className="w-3 h-3" />
-                            <span>Cancel</span>
+                            <span>Remove Log</span>
                           </button>
                         )}
                       </div>
@@ -992,6 +1077,110 @@ export default function DiningManager({
               </button>
             </div>
 
+          </div>
+        </div>
+      )}
+
+      {/* ❌ Cancel Order Reason Modal */}
+      {cancellingOrder && (
+        <div className="fixed inset-0 z-50 bg-stone-950/75 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 border border-stone-200 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-2xl bg-[#FDF5F6] border border-[#F5C6CB] text-[#C52031] flex items-center justify-center">
+                  <XCircle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-heading text-base font-bold text-[#1F2937]">
+                    Cancel Table #{cancellingOrder.tableNumber} Order
+                  </h3>
+                  <p className="text-xs text-[#6B7280]">
+                    Total ₹{cancellingOrder.totalAmount} • Reason will be shown to customer
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setCancellingOrder(null);
+                  setCancelReason('');
+                  setCancelReasonError('');
+                }}
+                className="w-8 h-8 rounded-full bg-[#F5F6F8] hover:bg-[#E5E7EB] text-[#6B7280] flex items-center justify-center text-xs font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-[11px] font-bold uppercase tracking-wider text-[#6B7280] block">
+                Select or Enter Cancellation Reason
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  'Item Out of Stock',
+                  'Kitchen Closing / Busy',
+                  'Customer Requested Cancel',
+                  'Duplicate Order',
+                  'Preparation Issue'
+                ].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => {
+                      setCancelReason(preset);
+                      setCancelReasonError('');
+                    }}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer ${
+                      cancelReason === preset
+                        ? 'bg-[#C52031] text-white border-[#C52031]'
+                        : 'bg-[#F5F6F8] text-[#4B5563] border-[#E5E7EB] hover:border-[#C52031]/50'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+
+              <textarea
+                rows={2}
+                value={cancelReason}
+                onChange={(e) => {
+                  setCancelReason(e.target.value);
+                  if (cancelReasonError) setCancelReasonError('');
+                }}
+                placeholder="Type exact reason for customer (e.g. Paneer is finished for today)..."
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F5F6F8] border border-[#E5E7EB] focus:border-[#C52031] focus:bg-white focus:outline-none text-xs text-[#1F2937] resize-none"
+              />
+
+              {cancelReasonError && (
+                <div className="flex items-center gap-1.5 text-xs text-[#C52031] font-medium">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>{cancelReasonError}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setCancellingOrder(null);
+                  setCancelReason('');
+                  setCancelReasonError('');
+                }}
+                className="px-4 py-2 rounded-xl border border-[#E5E7EB] text-[#4B5563] hover:bg-[#F5F6F8] text-xs font-bold cursor-pointer"
+              >
+                Keep Order
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmCancelOrder}
+                className="px-4 py-2.5 rounded-xl bg-[#C52031] hover:bg-[#A91B2A] text-white text-xs font-bold shadow-sm cursor-pointer"
+              >
+                Confirm Cancel & Notify Customer
+              </button>
+            </div>
           </div>
         </div>
       )}
