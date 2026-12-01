@@ -1555,6 +1555,64 @@ export default function App() {
     }
   };
 
+  // Atomically import a batch of purchase entries without stale state closure overwrites
+  const handleAddBatchProcurement = (entries = []) => {
+    if (!Array.isArray(entries) || entries.length === 0) return;
+
+    const updatedProc = [...entries, ...procurementLogs];
+    updateProcurement(updatedProc);
+
+    let workingInv = [...inventoryItems];
+    const nowIso = new Date().toISOString();
+
+    entries.forEach((newProc, idx) => {
+      const qty = Number(newProc.quantityReceived) || 0;
+      if (!newProc.materialName || qty <= 0) return;
+
+      const matchedItem = findMatchingInventoryItem(newProc.materialName, workingInv);
+      if (matchedItem) {
+        const convertedQty = convertQuantity(qty, newProc.unit, matchedItem.unit);
+        const totalPurchasedCost = Number(newProc.totalCost) || (qty * (Number(newProc.ratePerUnit) || 0));
+        const costPerInvUnit = convertedQty > 0 ? (totalPurchasedCost / convertedQty) : (Number(newProc.ratePerUnit) || matchedItem.unitCost);
+        const roundedCostPerInvUnit = Math.round(costPerInvUnit * 10000) / 10000;
+        const effectiveRate = roundedCostPerInvUnit > 0 ? roundedCostPerInvUnit : (Number(matchedItem.unitCost) || 0);
+
+        const updatedItem = {
+          ...addStockBatchFIFO(matchedItem, convertedQty, effectiveRate, { procurementId: newProc.id }),
+          _syncPending: true
+        };
+        workingInv = [updatedItem, ...workingInv.filter(i => i.id !== matchedItem.id)];
+      } else {
+        const matName = newProc.materialName.trim();
+        const matUnit = newProc.unit || 'Piece';
+        const matCategory = newProc.category || 'Groceries';
+        const totalPurchasedCost = Number(newProc.totalCost) || (qty * (Number(newProc.ratePerUnit) || 0));
+        const costPerInvUnit = qty > 0 ? (totalPurchasedCost / qty) : (Number(newProc.ratePerUnit) || 0);
+        const roundedCostPerInvUnit = Math.round(costPerInvUnit * 10000) / 10000;
+
+        const newItem = {
+          id: `inv-${Date.now()}-${idx}`,
+          materialName: matName,
+          category: matCategory,
+          currentStock: qty,
+          unit: matUnit,
+          reorderLevel: 5,
+          unitCost: roundedCostPerInvUnit,
+          latestRate: roundedCostPerInvUnit,
+          stockBatches: qty > 0 ? [{ id: `batch-${Date.now()}-${idx}`, qty, unitCost: roundedCostPerInvUnit, addedAt: nowIso, procurementId: newProc.id }] : [],
+          lastUpdated: nowIso,
+          updatedAt: nowIso,
+          _syncPending: true
+        };
+        workingInv = [newItem, ...workingInv];
+      }
+    });
+
+    updateInventory(workingInv);
+    const totalSpend = entries.reduce((sum, e) => sum + (Number(e.totalCost) || 0), 0);
+    showToast(`✅ ${entries.length} purchase items imported (₹${Math.round(totalSpend).toLocaleString()}) & stock updated!`);
+  };
+
   const handleDeleteProcurement = (id) => {
     const toDelete = procurementLogs.find(p => p.id === id);
     if (toDelete) {
@@ -2697,6 +2755,7 @@ export default function App() {
             onDeleteItem={handleDeleteInventoryItem}
             onAdjustStock={handleAdjustStock}
             onAddProcurement={handleAddProcurement}
+            onAddBatchProcurement={handleAddBatchProcurement}
             onDeleteProcurement={handleDeleteProcurement}
             initialSubTab={activeTab === 'procurement' ? 'purchases' : 'stock'}
           />

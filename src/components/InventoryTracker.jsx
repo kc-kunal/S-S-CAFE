@@ -14,8 +14,10 @@ import {
   Calculator,
   Calendar,
   Truck,
-  History
+  History,
+  FileSpreadsheet
 } from 'lucide-react';
+import BulkPurchaseImportModal from './BulkPurchaseImportModal';
 import {
   findMatchingInventoryItem,
   convertQuantity,
@@ -157,6 +159,7 @@ export default function InventoryTracker({
   onDeleteItem,
   onAdjustStock,
   onAddProcurement,
+  onAddBatchProcurement,
   onDeleteProcurement,
   initialSubTab = 'stock'
 }) {
@@ -202,6 +205,7 @@ export default function InventoryTracker({
 
   // Quick Stock-In / Purchase Modal State
   const [isPurchaseModalOpen, setIsPurchaseModalOpen] = useState(false);
+  const [isBulkImportOpen, setIsBulkImportOpen] = useState(false);
   const [purchaseForm, setPurchaseForm] = useState({
     materialName: '',
     category: 'Dairy',
@@ -1008,6 +1012,16 @@ export default function InventoryTracker({
 
           {/* Primary Action Buttons */}
           <div className="flex flex-wrap items-center gap-2">
+            {(onAddBatchProcurement || onAddProcurement) && (
+              <button
+                type="button"
+                onClick={() => setIsBulkImportOpen(true)}
+                className="px-3.5 py-2 bg-[#1D2530] hover:bg-[#0C1620] text-white text-xs font-bold rounded-xl shadow-sm transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
+                <span>Bulk / Bill Import</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => handleOpenAdd('Groceries')}
@@ -1424,14 +1438,24 @@ export default function InventoryTracker({
               </p>
             </div>
             {onAddProcurement && (
-              <button
-                type="button"
-                onClick={() => openPurchaseModal(null)}
-                className="px-3.5 py-2 bg-stone-900 hover:bg-stone-800 text-amber-300 text-xs font-bold rounded-xl cursor-pointer flex items-center gap-1.5 self-start sm:self-auto"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>New Purchase Entry</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                <button
+                  type="button"
+                  onClick={() => setIsBulkImportOpen(true)}
+                  className="px-3.5 py-2 bg-[#C52031] hover:bg-[#A91B2A] text-white text-xs font-bold rounded-xl cursor-pointer flex items-center gap-1.5 shadow-sm"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  <span>Bulk / Bill Import</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openPurchaseModal(null)}
+                  className="px-3.5 py-2 bg-stone-900 hover:bg-stone-800 text-amber-300 text-xs font-bold rounded-xl cursor-pointer flex items-center gap-1.5"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>New Purchase Entry</span>
+                </button>
+              </div>
             )}
           </div>
 
@@ -2535,6 +2559,21 @@ export default function InventoryTracker({
           </div>
         </div>
       )}
+
+      {/* BULK / SUPPLIER BILL IMPORT MODAL */}
+      <BulkPurchaseImportModal
+        isOpen={isBulkImportOpen}
+        onClose={() => setIsBulkImportOpen(false)}
+        inventoryItems={inventoryItems}
+        onImportBatch={(entries) => {
+          if (onAddBatchProcurement) {
+            onAddBatchProcurement(entries);
+          } else if (onAddProcurement) {
+            entries.forEach((entry) => onAddProcurement(entry));
+          }
+          setActiveSubTab('purchases');
+        }}
+      />
 
     </div>
   );
