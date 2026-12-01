@@ -116,35 +116,35 @@ export default function StaffPinModal({
         {/* Header */}
         <div className="p-5 pb-3 flex items-center justify-between border-b border-slate-800/80">
           <div className="flex items-center space-x-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 flex items-center justify-center shadow-lg shadow-indigo-500/10">
+            <div className="w-10 h-10 rounded-xl bg-[#C52031]/20 text-rose-300 border border-[#C52031]/40 flex items-center justify-center">
               {activeTab === 'unlock' ? <Lock className="w-5 h-5" /> : <KeyRound className="w-5 h-5" />}
             </div>
             <div>
-              <h3 className="text-base font-bold text-slate-100 font-serif-title">
+              <h3 className="font-heading text-base font-bold text-white">
                 {activeTab === 'unlock' ? 'Staff PIN Lock' : 'Change Owner PIN'}
               </h3>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-[#9EAAB4]">
                 {activeTab === 'unlock' ? 'Owner Authorization Required' : 'Update Security PIN'}
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg bg-[#122333] hover:bg-[#213C53] text-[#9EAAB4] hover:text-white transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Tab switchers (Unlock vs Change PIN) */}
-        <div className="flex border-b border-slate-800 bg-slate-950/40 p-1">
+        <div className="flex border-b border-white/10 bg-[#0C1620] p-1">
           <button
             type="button"
             onClick={() => { setActiveTab('unlock'); setErrorMsg(''); }}
-            className={`flex-1 py-1.5 text-xs font-bold rounded-xl transition-all cursor-pointer ${
+            className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
               activeTab === 'unlock'
-                ? 'bg-indigo-600 text-white shadow-xs'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'bg-[#C52031] text-white shadow-xs'
+                : 'text-[#9EAAB4] hover:text-white'
             }`}
           >
             Unlock Mode
@@ -152,10 +152,10 @@ export default function StaffPinModal({
           <button
             type="button"
             onClick={() => { setActiveTab('changePin'); setErrorMsg(''); }}
-            className={`flex-1 py-1.5 text-xs font-bold rounded-xl transition-all cursor-pointer ${
+            className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
               activeTab === 'changePin'
-                ? 'bg-indigo-600 text-white shadow-xs'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'bg-[#C52031] text-white shadow-xs'
+                : 'text-[#9EAAB4] hover:text-white'
             }`}
           >
             Change PIN
@@ -166,7 +166,7 @@ export default function StaffPinModal({
         {activeTab === 'unlock' ? (
           <div className="p-6 flex flex-col items-center">
             
-            <p className="text-xs text-center text-slate-400 mb-5 max-w-xs leading-relaxed">
+            <p className="text-xs text-center text-[#9EAAB4] mb-5 max-w-xs leading-relaxed">
               {subtitle}
             </p>
 
@@ -179,8 +179,8 @@ export default function StaffPinModal({
                     key={idx}
                     className={`w-4 h-4 rounded-full transition-all duration-200 ${
                       filled
-                        ? 'bg-indigo-400 ring-4 ring-indigo-500/30 scale-110'
-                        : 'bg-slate-800 border border-slate-700'
+                        ? 'bg-[#C52031] ring-4 ring-[#C52031]/30 scale-110'
+                        : 'bg-[#122333] border border-white/20'
                     }`}
                   />
                 );
@@ -194,8 +194,8 @@ export default function StaffPinModal({
                 <span>{errorMsg}</span>
               </div>
             ) : (
-              <p className="text-[11px] text-slate-500 mb-3">
-                Default PIN: <span className="font-mono text-indigo-400 font-bold">1234</span>
+              <p className="text-[11px] text-[#9EAAB4] mb-3">
+                Default PIN: <span className="font-mono text-rose-300 font-bold">1234</span>
               </p>
             )}
 
@@ -206,7 +206,7 @@ export default function StaffPinModal({
                   key={digit}
                   type="button"
                   onClick={() => handleDigitPress(String(digit))}
-                  className="h-13 bg-slate-800/80 hover:bg-slate-700 active:bg-indigo-600 text-slate-100 active:text-white rounded-2xl font-mono text-xl font-bold border border-slate-700/60 shadow-xs transition-all cursor-pointer flex items-center justify-center transform active:scale-95"
+                  className="h-13 bg-[#122333] hover:bg-[#213C53] active:bg-[#C52031] text-white rounded-xl font-mono text-xl font-bold border border-white/10 shadow-xs transition-all cursor-pointer flex items-center justify-center transform active:scale-95"
                 >
                   {digit}
                 </button>
@@ -215,7 +215,7 @@ export default function StaffPinModal({
               <button
                 type="button"
                 onClick={handleClear}
-                className="h-13 bg-slate-800/40 hover:bg-slate-800 text-slate-400 hover:text-slate-200 rounded-2xl text-xs font-bold border border-slate-800 shadow-xs transition-all cursor-pointer flex items-center justify-center"
+                className="h-13 bg-[#0C1620] hover:bg-[#122333] text-[#9EAAB4] hover:text-white rounded-xl text-xs font-bold border border-white/10 shadow-xs transition-all cursor-pointer flex items-center justify-center"
               >
                 Clear
               </button>
@@ -223,7 +223,7 @@ export default function StaffPinModal({
               <button
                 type="button"
                 onClick={() => handleDigitPress('0')}
-                className="h-13 bg-slate-800/80 hover:bg-slate-700 active:bg-indigo-600 text-slate-100 active:text-white rounded-2xl font-mono text-xl font-bold border border-slate-700/60 shadow-xs transition-all cursor-pointer flex items-center justify-center transform active:scale-95"
+                className="h-13 bg-[#122333] hover:bg-[#213C53] active:bg-[#C52031] text-white rounded-xl font-mono text-xl font-bold border border-white/10 shadow-xs transition-all cursor-pointer flex items-center justify-center transform active:scale-95"
               >
                 0
               </button>
@@ -310,7 +310,7 @@ export default function StaffPinModal({
             <div className="pt-2">
               <button
                 type="submit"
-                className="w-full py-2.5 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white font-bold text-xs rounded-xl shadow-md shadow-indigo-600/30 cursor-pointer transition-all"
+                className="w-full py-2.5 bg-[#C52031] hover:bg-[#A91B2A] text-white font-bold text-xs rounded-[6px] shadow-sm cursor-pointer transition-all"
               >
                 Naya PIN Save Karein
               </button>

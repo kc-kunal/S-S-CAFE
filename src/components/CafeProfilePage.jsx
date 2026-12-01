@@ -240,13 +240,13 @@ export default function CafeProfilePage({
       )}
 
       {/* 🌟 Profile Overview Hero Card */}
-      <div className="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 rounded-3xl p-5 sm:p-7 text-white shadow-xl relative overflow-hidden border border-slate-800">
-        <div className="absolute top-0 right-0 w-80 h-80 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20" />
+      <div className="bg-[#0C1620] rounded-2xl p-5 sm:p-7 text-white shadow-xl relative overflow-hidden border border-white/10">
+        <div className="absolute top-0 right-0 w-80 h-80 bg-[#C52031]/15 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20" />
 
         <div className="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div className="flex items-center gap-4">
-            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-br from-indigo-500 via-blue-600 to-indigo-700 p-0.5 shadow-2xl flex items-center justify-center shrink-0">
-              <div className="w-full h-full bg-slate-900/90 rounded-[14px] flex items-center justify-center font-black text-2xl sm:text-3xl text-indigo-300">
+            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-[#C52031] p-0.5 shadow-xl flex items-center justify-center shrink-0">
+              <div className="w-full h-full bg-[#122333] rounded-[14px] flex items-center justify-center font-bold text-2xl sm:text-3xl text-white">
                 {(editName || currentCafe?.cafeName || 'C').charAt(0).toUpperCase()}
               </div>
             </div>
@@ -573,7 +573,7 @@ export default function CafeProfilePage({
               <button
                 type="submit"
                 disabled={loading}
-                className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white font-extrabold text-xs sm:text-sm rounded-xl cursor-pointer shadow-md shadow-indigo-600/20 disabled:opacity-50 transition-all transform hover:-translate-y-0.5 active:translate-y-0"
+                className="flex items-center gap-2 px-6 py-2.5 bg-[#C52031] hover:bg-[#A91B2A] text-white font-bold text-xs sm:text-sm rounded-[4px] cursor-pointer shadow-sm disabled:opacity-50 transition-all"
               >
                 <Save className="w-4 h-4" />
                 <span>{loading ? 'Saving Profile...' : 'Save Profile Changes'}</span>

@@ -3,6 +3,7 @@
  * Supports 58mm (2-inch) and 80mm (3-inch) ESC/POS Thermal Printers
  * Supports Browser window.print, Invisible Iframe Print, and Plain Text Formatting
  */
+import QRCode from 'qrcode';
 
 /**
  * Normalize order data into a standard receipt payload
@@ -99,18 +100,59 @@ export const resolveCustomUpiQrUrl = (cafeProfile = {}) => {
   return chosenPath;
 };
 
+export const resolveEffectiveUpiId = (upiId = '', cafeProfile = null) => {
+  const raw = String(upiId || cafeProfile?.upiId || '').trim();
+  if (raw === 'paytm.s3ktdpda@pty') return 'paytm.s3ktpda@pty';
+  if (raw) return raw;
+  const isKcAccount =
+    cafeProfile?.cafeId === 'f1lV4SBf0uf4iKUMQTsWvQq8djG3' ||
+    String(cafeProfile?.ownerEmail || '').trim().toLowerCase() === 'kc9998008@gmail.com';
+  return isKcAccount ? 'paytm.s3ktpda@pty' : '';
+};
+
 /**
- * Generate UPI QR Code URL for direct scan & pay on receipt
+ * Build standard NPCI UPI deep-link URI with exact payable bill amount pre-filled
+ */
+export const buildUpiPaymentUri = (upiId, cafeName, amount, billNo, cafeProfile = null) => {
+  const cleanUpi = resolveEffectiveUpiId(upiId, cafeProfile);
+  const numericAmt = Number(amount);
+  if (!cleanUpi || isNaN(numericAmt) || numericAmt <= 0) return '';
+  const cleanName = encodeURIComponent(String(cafeName || 'Cafe').trim());
+  const cleanNote = encodeURIComponent(`Bill ${String(billNo || '').trim()}`.trim());
+  return `upi://pay?pa=${cleanUpi}&pn=${cleanName}&am=${numericAmt.toFixed(2)}&cu=INR&tn=${cleanNote}`;
+};
+
+/**
+ * Generate UPI QR Code URL for direct scan & pay on receipt (prioritizes dynamic amount-filled QR)
  */
 export const getUpiPaymentQrUrl = (upiId, cafeName, amount, billNo, cafeProfile = null) => {
+  const upiUri = buildUpiPaymentUri(upiId, cafeName, amount, billNo, cafeProfile);
+  if (upiUri) {
+    return `https://api.qrserver.com/v1/create-qr-code/?size=180x180&margin=1&data=${encodeURIComponent(upiUri)}`;
+  }
+  // Fallback to static uploaded QR only if no UPI ID is configured
   const customQr = cafeProfile ? resolveCustomUpiQrUrl({ ...cafeProfile, upiId: upiId || cafeProfile.upiId }) : '';
-  if (customQr) return customQr;
-  if (!upiId) return '';
-  const cleanUpi = upiId.trim();
-  const cleanName = encodeURIComponent((cafeName || 'Cafe').trim());
-  const cleanNote = encodeURIComponent(`Bill ${billNo}`);
-  const upiUri = `upi://pay?pa=${cleanUpi}&pn=${cleanName}&am=${amount}&cu=INR&tn=${cleanNote}`;
-  return `https://api.qrserver.com/v1/create-qr-code/?size=150x150&margin=0&data=${encodeURIComponent(upiUri)}`;
+  return customQr || '';
+};
+
+/**
+ * Generate offline base64 PNG Data URL for dynamic UPI QR (zero network delay when printing)
+ */
+export const generateDynamicUpiQrDataUrl = async (upiId, cafeName, amount, billNo, cafeProfile = null) => {
+  const upiUri = buildUpiPaymentUri(upiId, cafeName, amount, billNo, cafeProfile);
+  if (upiUri) {
+    try {
+      return await QRCode.toDataURL(upiUri, {
+        width: 180,
+        margin: 1,
+        errorCorrectionLevel: 'M',
+        color: { dark: '#000000', light: '#ffffff' }
+      });
+    } catch (err) {
+      return getUpiPaymentQrUrl(upiId, cafeName, amount, billNo, cafeProfile);
+    }
+  }
+  return getUpiPaymentQrUrl(upiId, cafeName, amount, billNo, cafeProfile);
 };
 
 /**
@@ -121,7 +163,8 @@ export const generateThermalReceiptHtml = (data, options = {}) => {
     paperWidth = '58mm', // '58mm' or '80mm'
     isKot = false, // Kitchen Order Ticket mode
     showUpiQr = true,
-    showGst = true
+    showGst = true,
+    precomputedQrUrl = ''
   } = options;
 
   if (!data) return '';
@@ -132,8 +175,9 @@ export const generateThermalReceiptHtml = (data, options = {}) => {
   const titleSize = is58mm ? '15px' : '18px';
   const subTitleSize = is58mm ? '10px' : '12px';
 
-  const upiQrUrl = (!isKot && showUpiQr && data.totalAmount > 0 && (data.cafe.upiId || resolveCustomUpiQrUrl(data.cafe)))
-    ? getUpiPaymentQrUrl(data.cafe.upiId, data.cafe.cafeName, data.totalAmount, data.billNo, data.cafe)
+  const effectiveUpiId = resolveEffectiveUpiId(data.cafe.upiId, data.cafe);
+  const upiQrUrl = (!isKot && showUpiQr && data.totalAmount > 0 && (effectiveUpiId || resolveCustomUpiQrUrl(data.cafe)))
+    ? (precomputedQrUrl || getUpiPaymentQrUrl(effectiveUpiId, data.cafe.cafeName, data.totalAmount, data.billNo, data.cafe))
     : '';
 
   if (isKot) {
@@ -388,9 +432,9 @@ export const generateThermalReceiptHtml = (data, options = {}) => {
   ${upiQrUrl ? `
     <div class="dashed"></div>
     <div class="qr-container">
-      <div style="font-size: 10px; font-weight: bold; margin-bottom: 2px;">SCAN TO PAY VIA UPI (₹${data.totalAmount})</div>
+      <div style="font-size: 10px; font-weight: bold; margin-bottom: 2px;">SCAN TO PAY VIA UPI (₹${data.totalAmount.toFixed(2)})</div>
       <img src="${upiQrUrl}" alt="UPI QR" />
-      <div style="font-size: 9px; margin-top: 2px;">${data.cafe.upiId}</div>
+      <div style="font-size: 9px; margin-top: 2px;">${effectiveUpiId}</div>
     </div>
   ` : ''}
 
@@ -410,7 +454,7 @@ export const generateThermalReceiptHtml = (data, options = {}) => {
  * Triggers native thermal printer dialog without disrupting the UI
  */
 export const printThermalReceiptDirectly = (orderData, cafeProfile = {}, options = {}) => {
-  return new Promise((resolve) => {
+  return new Promise(async (resolve) => {
     try {
       const data = normalizeReceiptData(orderData, cafeProfile);
       if (!data) {
@@ -418,7 +462,19 @@ export const printThermalReceiptDirectly = (orderData, cafeProfile = {}, options
         return;
       }
 
-      const html = generateThermalReceiptHtml(data, options);
+      const { isKot = false, showUpiQr = true } = options;
+      let precomputedQrUrl = '';
+      if (!isKot && showUpiQr && data.totalAmount > 0) {
+        precomputedQrUrl = await generateDynamicUpiQrDataUrl(
+          data.cafe.upiId,
+          data.cafe.cafeName,
+          data.totalAmount,
+          data.billNo,
+          data.cafe
+        );
+      }
+
+      const html = generateThermalReceiptHtml(data, { ...options, precomputedQrUrl });
 
       // Create hidden iframe
       const iframe = document.createElement('iframe');
@@ -437,7 +493,21 @@ export const printThermalReceiptDirectly = (orderData, cafeProfile = {}, options
 
       iframe.contentWindow.focus();
 
-      // Small delay to allow CSS & QR images to render
+      // Wait for QR image & styles to finish rendering before opening print dialog
+      const imgs = Array.from(doc.images || []);
+      await Promise.all(
+        imgs.map(
+          (img) =>
+            img.complete
+              ? Promise.resolve()
+              : new Promise((res) => {
+                  img.onload = res;
+                  img.onerror = res;
+                  setTimeout(res, 1500);
+                })
+        )
+      );
+
       setTimeout(() => {
         try {
           iframe.contentWindow.print();
@@ -452,7 +522,7 @@ export const printThermalReceiptDirectly = (orderData, cafeProfile = {}, options
           } catch (e) {}
           resolve(true);
         }, 1000);
-      }, 350);
+      }, 200);
 
     } catch (err) {
       console.error('Failed to trigger print:', err);

@@ -342,15 +342,15 @@ export default function AIMenuScannerModal({
       <div className="bg-white border border-slate-200 rounded-3xl w-full max-w-4xl shadow-2xl overflow-hidden my-auto max-h-[90vh] flex flex-col">
         
         {/* Header */}
-        <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 p-5 sm:p-6 text-white flex items-center justify-between shrink-0">
+        <div className="bg-[#0C1620] p-5 sm:p-6 text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center shadow-lg text-indigo-300">
+            <div className="w-11 h-11 rounded-xl bg-[#C52031]/20 border border-[#C52031]/40 flex items-center justify-center shadow-lg text-rose-300">
               <Camera className="w-6 h-6" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-lg sm:text-xl font-bold tracking-tight">AI Menu Card Photo Scanner</h2>
-                <span className="bg-gradient-to-r from-indigo-500 to-purple-500 text-white text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full shadow-xs">
+                <h2 className="font-heading text-lg sm:text-xl font-bold tracking-tight">AI Menu Card Photo Scanner</h2>
+                <span className="bg-[#C52031] text-white text-[10px] font-bold uppercase px-2 py-0.5 rounded-full">
                   Smart OCR
                 </span>
               </div>
@@ -479,7 +479,7 @@ export default function AIMenuScannerModal({
                       type="button"
                       disabled={isScanning}
                       onClick={() => processMenuImage(imagePreview, imageFile?.name)}
-                      className="px-5 py-2.5 bg-gradient-to-r from-indigo-600 to-blue-600 text-white font-bold text-xs rounded-xl shadow-xs flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                      className="px-5 py-2.5 bg-[#C52031] hover:bg-[#A91B2A] text-white font-bold text-xs rounded-[4px] shadow-xs flex items-center gap-2 cursor-pointer disabled:opacity-50"
                     >
                       {isScanning ? (
                         <>
@@ -761,7 +761,7 @@ export default function AIMenuScannerModal({
               type="button"
               disabled={selectedCount === 0}
               onClick={handleFinalImport}
-              className="px-6 py-2.5 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white font-bold text-xs rounded-xl shadow-md cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2 w-full sm:w-auto"
+              className="px-6 py-2.5 bg-[#C52031] hover:bg-[#A91B2A] text-white font-bold text-xs rounded-[4px] shadow-sm cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2 w-full sm:w-auto"
             >
               <Sparkles className="w-4 h-4" />
               <span>Import {selectedCount} Items to Menu 🚀</span>

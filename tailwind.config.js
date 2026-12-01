@@ -6,7 +6,24 @@ export default {
   ],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ['"DM Sans"', 'sans-serif'],
+        heading: ['"Poppins"', '"DM Sans"', 'sans-serif'],
+      },
       colors: {
+        indigo: {
+          50: '#FDF5F6',
+          100: '#FCE8EA',
+          200: '#F5C6CB',
+          300: '#EA9AA3',
+          400: '#DC5D6B',
+          500: '#C52031',
+          600: '#C52031',
+          700: '#A91B2A',
+          800: '#881522',
+          900: '#1D2530',
+          950: '#0C1620',
+        },
         amber: {
           50: '#fffbe finished',
           700: '#b45309',

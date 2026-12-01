@@ -2208,7 +2208,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F5F3ED] text-[#293B35] font-sans selection:bg-[#C6D3C0] selection:text-[#293B35] overflow-x-clip">
+    <div className="min-h-screen flex flex-col bg-[#F3F4F6] text-[#1F2937] font-sans selection:bg-[#FDF5F6] selection:text-[#C52031] overflow-x-clip">
 
       {/* Toast Notification */}
       {toast && (
@@ -2247,19 +2247,19 @@ export default function App() {
         {/* 🧭 SMOOTH COLLAPSIBLE SIDEBAR NAVIGATION (Hamburger Toggle) */}
         <aside
           aria-hidden={!isSidebarOpen}
-          className={`shrink-0 md:order-last bg-white rounded-2xl border border-slate-200 shadow-xs md:sticky md:top-20 lg:top-[5.25rem] md:max-h-[calc(100vh-5.5rem)] md:overflow-y-auto z-20 self-start scrollbar-none transition-all duration-300 ease-in-out ${
+          className={`shrink-0 md:order-last bg-white rounded-xl border border-[#E5E7EB] shadow-xs md:sticky md:top-20 lg:top-[5.25rem] md:max-h-[calc(100vh-5.5rem)] md:overflow-y-auto z-20 self-start scrollbar-none transition-all duration-300 ease-in-out ${
             isSidebarOpen
               ? 'w-full md:w-52 lg:w-56 xl:w-60 p-2 sm:p-2.5 space-y-2 opacity-100 translate-x-0 max-h-[500px]'
               : 'w-full md:w-0 max-h-0 md:max-h-[calc(100vh-5.5rem)] p-0 border-0 opacity-0 translate-x-4 overflow-hidden pointer-events-none shadow-none'
           }`}
         >
           
-          <div className="hidden md:flex items-center justify-between px-2.5 py-1 text-slate-400 border-b border-slate-100 pb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Navigation</span>
+          <div className="hidden md:flex items-center justify-between px-2.5 py-1 text-[#6B7280] border-b border-[#E5E7EB] pb-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B7280]">Navigation</span>
             <button
               type="button"
               onClick={handleToggleSidebar}
-              className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 cursor-pointer flex items-center gap-1"
+              className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#F5F6F8] hover:bg-[#FDF5F6] hover:text-[#C52031] text-[#1F2937] border border-[#E5E7EB] cursor-pointer flex items-center gap-1"
               title="Sidebar Chhupayein"
             >
               <X className="w-3 h-3" />
@@ -2267,25 +2267,25 @@ export default function App() {
             </button>
           </div>
 
-          {/* Navigation Items (Vertical on md+, Horizontal scroll on mobile) */}
-          <nav className="flex flex-row md:flex-col gap-1.5 overflow-x-auto md:overflow-visible no-scrollbar p-0.5">
+          {/* Navigation Items (Vertical on md+, Horizontal scroll on mobile) — /poss Marketplace Rail Style */}
+          <nav className="flex flex-row md:flex-col gap-1 overflow-x-auto md:overflow-visible no-scrollbar p-0.5">
             
-            {/* 1. Sale Tab (Renamed from Daily Sales!) */}
+            {/* 1. Sale Tab */}
             <button
               type="button"
               onClick={() => handleTabClick('sales')}
-              className={`flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap cursor-pointer shrink-0 md:w-full ${
+              className={`flex items-center justify-between px-3 py-2.5 rounded-r-lg text-xs sm:text-sm transition-all whitespace-nowrap cursor-pointer shrink-0 md:w-full border-l-[3px] ${
                 activeTab === 'sales'
-                  ? 'bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-md shadow-indigo-600/20'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                  ? 'border-l-[#C52031] bg-[#FDF5F6] text-[#C52031] font-bold'
+                  : 'border-l-transparent text-[#1F2937] hover:bg-[#F5F6F8] font-medium'
               }`}
             >
               <div className="flex items-center gap-2.5">
-                <ShoppingBag className={`w-4 h-4 ${activeTab === 'sales' ? 'text-white' : 'text-indigo-600'}`} />
+                <ShoppingBag className={`w-4 h-4 ${activeTab === 'sales' ? 'text-[#C52031]' : 'text-[#6B7280]'}`} />
                 <span>Sale</span>
               </div>
-              <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded-md ${
-                activeTab === 'sales' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500 hidden md:inline'
+              <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
+                activeTab === 'sales' ? 'bg-[#C52031] text-white' : 'bg-[#F3F4F6] text-[#6B7280] hidden md:inline'
               }`}>
                 POS
               </span>
@@ -2295,21 +2295,21 @@ export default function App() {
             <button
               type="button"
               onClick={() => handleTabClick('dining')}
-              className={`flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap cursor-pointer shrink-0 md:w-full ${
+              className={`flex items-center justify-between px-3 py-2.5 rounded-r-lg text-xs sm:text-sm transition-all whitespace-nowrap cursor-pointer shrink-0 md:w-full border-l-[3px] ${
                 activeTab === 'dining'
-                  ? 'bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-md shadow-indigo-600/20'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                  ? 'border-l-[#C52031] bg-[#FDF5F6] text-[#C52031] font-bold'
+                  : 'border-l-transparent text-[#1F2937] hover:bg-[#F5F6F8] font-medium'
               }`}
             >
               <div className="flex items-center gap-2.5">
-                <UtensilsCrossed className={`w-4 h-4 ${activeTab === 'dining' ? 'text-white' : 'text-amber-600'}`} />
+                <UtensilsCrossed className={`w-4 h-4 ${activeTab === 'dining' ? 'text-[#C52031]' : 'text-[#6B7280]'}`} />
                 <span>Dine-In & Tables</span>
               </div>
               {diningOrders.filter(o => o.status === 'pending').length > 0 ? (
-                <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-ping"></span>
+                <span className="w-2.5 h-2.5 rounded-full bg-[#C52031] animate-ping"></span>
               ) : (
-                <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded-md ${
-                  activeTab === 'dining' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500 hidden md:inline'
+                <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
+                  activeTab === 'dining' ? 'bg-[#C52031] text-white' : 'bg-[#F3F4F6] text-[#6B7280] hidden md:inline'
                 }`}>
                   QR
                 </span>
@@ -2320,22 +2320,22 @@ export default function App() {
             <button
               type="button"
               onClick={() => handleTabClick('inventory')}
-              className={`flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap cursor-pointer shrink-0 md:w-full ${
+              className={`flex items-center justify-between px-3 py-2.5 rounded-r-lg text-xs sm:text-sm transition-all whitespace-nowrap cursor-pointer shrink-0 md:w-full border-l-[3px] ${
                 activeTab === 'inventory' || activeTab === 'procurement'
-                  ? 'bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-md shadow-indigo-600/20'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                  ? 'border-l-[#C52031] bg-[#FDF5F6] text-[#C52031] font-bold'
+                  : 'border-l-transparent text-[#1F2937] hover:bg-[#F5F6F8] font-medium'
               }`}
               title={isStaffMode ? 'Owner PIN Protected' : 'Inventory, Purchases & Menu Usage'}
             >
               <div className="flex items-center gap-2.5">
-                <Boxes className={`w-4 h-4 ${activeTab === 'inventory' || activeTab === 'procurement' ? 'text-white' : 'text-emerald-600'}`} />
+                <Boxes className={`w-4 h-4 ${activeTab === 'inventory' || activeTab === 'procurement' ? 'text-[#C52031]' : 'text-[#6B7280]'}`} />
                 <span>Inventory</span>
               </div>
               {isStaffMode ? (
                 <span className="text-[10px]">🔒</span>
               ) : (
-                <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded-md ${
-                  activeTab === 'inventory' || activeTab === 'procurement' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500 hidden md:inline'
+                <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
+                  activeTab === 'inventory' || activeTab === 'procurement' ? 'bg-[#C52031] text-white' : 'bg-[#F3F4F6] text-[#6B7280] hidden md:inline'
                 }`}>
                   {inventoryItems.length}
                 </span>
@@ -2346,15 +2346,15 @@ export default function App() {
             <button
               type="button"
               onClick={() => handleTabClick('expenses')}
-              className={`flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap cursor-pointer shrink-0 md:w-full ${
+              className={`flex items-center justify-between px-3 py-2.5 rounded-r-lg text-xs sm:text-sm transition-all whitespace-nowrap cursor-pointer shrink-0 md:w-full border-l-[3px] ${
                 activeTab === 'expenses'
-                  ? 'bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-md shadow-indigo-600/20'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                  ? 'border-l-[#C52031] bg-[#FDF5F6] text-[#C52031] font-bold'
+                  : 'border-l-transparent text-[#1F2937] hover:bg-[#F5F6F8] font-medium'
               }`}
               title={isStaffMode ? 'Owner PIN Protected' : 'Cafe Bills & Expenses'}
             >
               <div className="flex items-center gap-2.5">
-                <Receipt className={`w-4 h-4 ${activeTab === 'expenses' ? 'text-white' : 'text-rose-600'}`} />
+                <Receipt className={`w-4 h-4 ${activeTab === 'expenses' ? 'text-[#C52031]' : 'text-[#6B7280]'}`} />
                 <span>Bills & Expenses</span>
               </div>
               {isStaffMode && <span className="text-[10px]">🔒</span>}
@@ -2364,15 +2364,15 @@ export default function App() {
             <button
               type="button"
               onClick={() => handleTabClick('dashboard')}
-              className={`flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap cursor-pointer shrink-0 md:w-full ${
+              className={`flex items-center justify-between px-3 py-2.5 rounded-r-lg text-xs sm:text-sm transition-all whitespace-nowrap cursor-pointer shrink-0 md:w-full border-l-[3px] ${
                 activeTab === 'dashboard'
-                  ? 'bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-md shadow-indigo-600/20'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                  ? 'border-l-[#C52031] bg-[#FDF5F6] text-[#C52031] font-bold'
+                  : 'border-l-transparent text-[#1F2937] hover:bg-[#F5F6F8] font-medium'
               }`}
               title={isStaffMode ? 'Owner PIN Protected' : 'Financial P&L Dashboard'}
             >
               <div className="flex items-center gap-2.5">
-                <PieChart className={`w-4 h-4 ${activeTab === 'dashboard' ? 'text-white' : 'text-violet-600'}`} />
+                <PieChart className={`w-4 h-4 ${activeTab === 'dashboard' ? 'text-[#C52031]' : 'text-[#6B7280]'}`} />
                 <span>P&L Dashboard</span>
               </div>
               {isStaffMode && <span className="text-[10px]">🔒</span>}
@@ -2382,18 +2382,18 @@ export default function App() {
             <button
               type="button"
               onClick={() => handleTabClick('menu')}
-              className={`flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap cursor-pointer shrink-0 md:w-full ${
+              className={`flex items-center justify-between px-3 py-2.5 rounded-r-lg text-xs sm:text-sm transition-all whitespace-nowrap cursor-pointer shrink-0 md:w-full border-l-[3px] ${
                 activeTab === 'menu'
-                  ? 'bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-md shadow-indigo-600/20'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                  ? 'border-l-[#C52031] bg-[#FDF5F6] text-[#C52031] font-bold'
+                  : 'border-l-transparent text-[#1F2937] hover:bg-[#F5F6F8] font-medium'
               }`}
             >
               <div className="flex items-center gap-2.5">
-                <Coffee className={`w-4 h-4 ${activeTab === 'menu' ? 'text-white' : 'text-amber-700'}`} />
+                <Coffee className={`w-4 h-4 ${activeTab === 'menu' ? 'text-[#C52031]' : 'text-[#6B7280]'}`} />
                 <span>Menu & Recipes</span>
               </div>
-              <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded-md ${
-                activeTab === 'menu' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500 hidden md:inline'
+              <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
+                activeTab === 'menu' ? 'bg-[#C52031] text-white' : 'bg-[#F3F4F6] text-[#6B7280] hidden md:inline'
               }`}>
                 {menuItems.length}
               </span>
@@ -2403,22 +2403,22 @@ export default function App() {
             <button
               type="button"
               onClick={() => handleTabClick('profile')}
-              className={`flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap cursor-pointer shrink-0 md:w-full ${
+              className={`flex items-center justify-between px-3 py-2.5 rounded-r-lg text-xs sm:text-sm transition-all whitespace-nowrap cursor-pointer shrink-0 md:w-full border-l-[3px] ${
                 activeTab === 'profile'
-                  ? 'bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-md shadow-indigo-600/20'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                  ? 'border-l-[#C52031] bg-[#FDF5F6] text-[#C52031] font-bold'
+                  : 'border-l-transparent text-[#1F2937] hover:bg-[#F5F6F8] font-medium'
               }`}
               title={isStaffMode ? 'Owner PIN Protected' : 'Cafe & Business Profile Settings'}
             >
               <div className="flex items-center gap-2.5">
-                <User className={`w-4 h-4 ${activeTab === 'profile' ? 'text-white' : 'text-indigo-600'}`} />
+                <User className={`w-4 h-4 ${activeTab === 'profile' ? 'text-[#C52031]' : 'text-[#6B7280]'}`} />
                 <span>Cafe Profile</span>
               </div>
               {isStaffMode ? (
                 <span className="text-[10px]">🔒</span>
               ) : (
-                <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded-md ${
-                  activeTab === 'profile' ? 'bg-white/20 text-white' : 'bg-indigo-50 text-indigo-700 hidden md:inline'
+                <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
+                  activeTab === 'profile' ? 'bg-[#C52031] text-white' : 'bg-[#FDF5F6] text-[#C52031] hidden md:inline'
                 }`}>
                   Pro
                 </span>
@@ -2442,7 +2442,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => { setEditingItem(null); setIsModalOpen(true); }}
-                  className="w-full flex items-center justify-center gap-1.5 py-2 px-3 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 text-white text-xs font-bold rounded-xl shadow-xs cursor-pointer active:scale-95 transition-all"
+                  className="w-full flex items-center justify-center gap-1.5 py-2 px-3 bg-[#C52031] hover:bg-[#A91B2A] text-white text-xs font-bold rounded-[4px] shadow-xs cursor-pointer active:scale-95 transition-all"
                 >
                   <Plus className="w-3.5 h-3.5 text-white" />
                   <span>+ Add Item</span>
@@ -2564,7 +2564,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => { setEditingItem(null); setIsModalOpen(true); }}
-                  className="flex items-center gap-1.5 px-4 py-2 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 text-white font-bold text-xs rounded-xl shadow-md shadow-amber-600/20 cursor-pointer active:scale-95 transition-all"
+                  className="flex items-center gap-1.5 px-4 py-2 bg-[#C52031] hover:bg-[#A91B2A] text-white font-bold text-xs rounded-[4px] shadow-xs cursor-pointer active:scale-95 transition-all"
                 >
                   <Plus className="w-4 h-4" />
                   <span>+ Add Item</span>
@@ -2884,10 +2884,10 @@ export default function App() {
       />
 
       {/* Sticky Mobile Bottom Navigation Bar */}
-      <nav className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-stone-950/95 backdrop-blur-md border-t border-stone-800/80 py-1.5 px-3 flex items-center justify-around shadow-2xl safe-area-pb">
+      <nav className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E5E7EB] py-1.5 px-3 flex items-center justify-around shadow-lg safe-area-pb">
         <button
           onClick={() => handleTabClick('sales')}
-          className={`flex flex-col items-center gap-1 py-1 px-2.5 rounded-xl transition-all cursor-pointer ${activeTab === 'sales' ? 'text-amber-400 font-extrabold scale-105' : 'text-stone-400 hover:text-stone-200'
+          className={`flex flex-col items-center gap-1 py-1 px-2.5 rounded-xl transition-all cursor-pointer ${activeTab === 'sales' ? 'text-[#C52031] font-bold scale-105' : 'text-[#6B7280] hover:text-[#1F2937]'
             }`}
         >
           <ShoppingBag className="w-4 h-4" />
@@ -2896,19 +2896,19 @@ export default function App() {
 
         <button
           onClick={() => handleTabClick('dining')}
-          className={`flex flex-col items-center gap-1 py-1 px-2 rounded-xl transition-all cursor-pointer relative ${activeTab === 'dining' ? 'text-amber-400 font-extrabold scale-105' : 'text-stone-400 hover:text-stone-200'
+          className={`flex flex-col items-center gap-1 py-1 px-2 rounded-xl transition-all cursor-pointer relative ${activeTab === 'dining' ? 'text-[#C52031] font-bold scale-105' : 'text-[#6B7280] hover:text-[#1F2937]'
             }`}
         >
           <UtensilsCrossed className="w-4 h-4" />
           <span className="text-[9px]">Dine-In</span>
           {diningOrders.filter(o => o.status === 'pending').length > 0 && (
-            <span className="absolute top-1 right-2 w-2 h-2 rounded-full bg-red-500 animate-ping"></span>
+            <span className="absolute top-1 right-2 w-2 h-2 rounded-full bg-[#C52031] animate-ping"></span>
           )}
         </button>
 
         <button
           onClick={() => handleTabClick('inventory')}
-          className={`flex flex-col items-center gap-1 py-1 px-2.5 rounded-xl transition-all cursor-pointer ${activeTab === 'inventory' ? 'text-amber-400 font-extrabold scale-105' : 'text-stone-400 hover:text-stone-200'
+          className={`flex flex-col items-center gap-1 py-1 px-2.5 rounded-xl transition-all cursor-pointer ${activeTab === 'inventory' ? 'text-[#C52031] font-bold scale-105' : 'text-[#6B7280] hover:text-[#1F2937]'
             }`}
         >
           <Boxes className="w-4 h-4" />
@@ -2917,7 +2917,7 @@ export default function App() {
 
         <button
           onClick={() => handleTabClick('dashboard')}
-          className={`flex flex-col items-center gap-1 py-1 px-2.5 rounded-xl transition-all cursor-pointer ${activeTab === 'dashboard' ? 'text-amber-400 font-extrabold scale-105' : 'text-stone-400 hover:text-stone-200'
+          className={`flex flex-col items-center gap-1 py-1 px-2.5 rounded-xl transition-all cursor-pointer ${activeTab === 'dashboard' ? 'text-[#C52031] font-bold scale-105' : 'text-[#6B7280] hover:text-[#1F2937]'
             }`}
         >
           <PieChart className="w-4 h-4" />
@@ -2926,7 +2926,7 @@ export default function App() {
 
         <button
           onClick={() => handleTabClick('expenses')}
-          className={`flex flex-col items-center gap-1 py-1 px-1.5 rounded-xl transition-all cursor-pointer ${activeTab === 'expenses' ? 'text-amber-400 font-extrabold scale-105' : 'text-stone-400 hover:text-stone-200'
+          className={`flex flex-col items-center gap-1 py-1 px-1.5 rounded-xl transition-all cursor-pointer ${activeTab === 'expenses' ? 'text-[#C52031] font-bold scale-105' : 'text-[#6B7280] hover:text-[#1F2937]'
             }`}
         >
           <Receipt className="w-4 h-4" />
@@ -2935,7 +2935,7 @@ export default function App() {
 
         <button
           onClick={() => handleTabClick('menu')}
-          className={`flex flex-col items-center gap-1 py-1 px-1.5 rounded-xl transition-all cursor-pointer ${activeTab === 'menu' ? 'text-amber-400 font-extrabold scale-105' : 'text-stone-400 hover:text-stone-200'
+          className={`flex flex-col items-center gap-1 py-1 px-1.5 rounded-xl transition-all cursor-pointer ${activeTab === 'menu' ? 'text-[#C52031] font-bold scale-105' : 'text-[#6B7280] hover:text-[#1F2937]'
             }`}
         >
           <Coffee className="w-4 h-4" />
@@ -2944,7 +2944,7 @@ export default function App() {
 
         <button
           onClick={() => handleTabClick('profile')}
-          className={`flex flex-col items-center gap-1 py-1 px-1.5 rounded-xl transition-all cursor-pointer ${activeTab === 'profile' ? 'text-amber-400 font-extrabold scale-105' : 'text-stone-400 hover:text-stone-200'
+          className={`flex flex-col items-center gap-1 py-1 px-1.5 rounded-xl transition-all cursor-pointer ${activeTab === 'profile' ? 'text-[#C52031] font-bold scale-105' : 'text-[#6B7280] hover:text-[#1F2937]'
             }`}
         >
           <User className="w-4 h-4" />
@@ -2952,7 +2952,7 @@ export default function App() {
         </button>
       </nav>
 
-      {/* Footer */}
+      {/* Footer commented out as requested (sale tab me niche wala footer nahi dikhana hai)
       <footer className="bg-stone-950 text-stone-400 py-6 border-t border-stone-800 text-xs text-center mt-12 mb-14 sm:mb-0">
         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="flex items-center space-x-2 text-stone-300 font-semibold">
@@ -2962,6 +2962,7 @@ export default function App() {
           <p className="text-stone-500">© {new Date().getFullYear()} S&S Cafe.</p>
         </div>
       </footer>
+      */}
 
     </div>
   );

@@ -246,7 +246,7 @@ export default function AuthModal({
       <div className="bg-white border border-slate-200 rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden my-auto">
         
         {/* Header Banner */}
-        <div className="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 p-6 text-white relative">
+        <div className="bg-[#0C1620] p-6 text-white relative">
           {!isMandatory && (
             <button
               type="button"
@@ -268,13 +268,13 @@ export default function AuthModal({
           </div>
 
           {/* Navigation Tabs */}
-          <div className="flex items-center bg-slate-800/90 p-1 rounded-xl mt-5 text-xs font-semibold">
+          <div className="flex items-center bg-[#122333] p-1 rounded-xl mt-5 text-xs font-semibold">
             <button
               type="button"
               onClick={() => handleSwitchTab('login')}
               className={`flex-1 py-2 rounded-lg transition-all text-center cursor-pointer ${
                 activeTab === 'login'
-                  ? 'bg-indigo-600 text-white font-bold shadow-xs'
+                  ? 'bg-[#C52031] text-white font-bold shadow-xs'
                   : 'text-slate-300 hover:text-white'
               }`}
             >
@@ -285,7 +285,7 @@ export default function AuthModal({
               onClick={() => handleSwitchTab('signup')}
               className={`flex-1 py-2 rounded-lg transition-all text-center cursor-pointer ${
                 activeTab === 'signup'
-                  ? 'bg-indigo-600 text-white font-bold shadow-xs'
+                  ? 'bg-[#C52031] text-white font-bold shadow-xs'
                   : 'text-slate-300 hover:text-white'
               }`}
             >
@@ -296,7 +296,7 @@ export default function AuthModal({
               onClick={() => handleSwitchTab('forgot')}
               className={`flex-1 py-2 rounded-lg transition-all text-center cursor-pointer ${
                 activeTab === 'forgot'
-                  ? 'bg-indigo-600 text-white font-bold shadow-xs'
+                  ? 'bg-[#C52031] text-white font-bold shadow-xs'
                   : 'text-slate-300 hover:text-white'
               }`}
             >
@@ -364,7 +364,7 @@ export default function AuthModal({
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="owner@mycafe.com"
                     required
-                    className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-300 focus:border-indigo-600 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                    className="w-full pl-10 pr-4 py-2.5 bg-[#F1F5F9] border border-[#CBD5E1] focus:bg-white focus:border-[#C52031] rounded-xl text-sm text-[#1E293B] placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#C52031]/20"
                   />
                 </div>
               </div>
@@ -381,7 +381,7 @@ export default function AuthModal({
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
                     required
-                    className="w-full pl-10 pr-10 py-2.5 bg-white border border-slate-300 focus:border-indigo-600 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                    className="w-full pl-10 pr-10 py-2.5 bg-[#F1F5F9] border border-[#CBD5E1] focus:bg-white focus:border-[#C52031] rounded-xl text-sm text-[#1E293B] placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#C52031]/20"
                   />
                   <button
                     type="button"
@@ -395,13 +395,13 @@ export default function AuthModal({
 
               <div className="flex items-center justify-between text-xs text-slate-500 pt-1">
                 <span className="flex items-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#047857]" />
                   Cloud Encrypted Session
                 </span>
                 <button
                   type="button"
                   onClick={() => handleSwitchTab('forgot')}
-                  className="text-indigo-600 hover:underline font-medium cursor-pointer"
+                  className="text-[#C52031] hover:underline font-medium cursor-pointer"
                 >
                   Forgot Password?
                 </button>
@@ -410,7 +410,7 @@ export default function AuthModal({
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-3 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white font-bold rounded-xl shadow-md shadow-indigo-600/25 flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50 text-sm"
+                className="w-full py-3 bg-[#C52031] hover:bg-[#A91B2A] text-white font-bold rounded-[6px] shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50 text-sm"
               >
                 {loading ? (
                   <>
@@ -431,7 +431,7 @@ export default function AuthModal({
                   <button
                     type="button"
                     onClick={() => handleSwitchTab('signup')}
-                    className="text-indigo-600 hover:underline font-bold cursor-pointer"
+                    className="text-[#C52031] hover:underline font-bold cursor-pointer"
                   >
                     Apna Cafe Register Karein
                   </button>
@@ -484,22 +484,22 @@ export default function AuthModal({
                     onClick={() => setBusinessType('restaurant')}
                     className={`p-3 rounded-2xl border-2 text-left transition-all cursor-pointer relative flex flex-col gap-1 ${
                       businessType === 'restaurant'
-                        ? 'border-indigo-600 bg-indigo-50/80 shadow-xs ring-1 ring-indigo-600/20'
+                        ? 'border-[#C52031] bg-[#FDF5F6] shadow-xs ring-1 ring-[#C52031]/20'
                         : 'border-slate-200 hover:border-slate-300 bg-white'
                     }`}
                   >
                     <div className="flex items-center justify-between">
                       <div className={`w-8 h-8 rounded-xl flex items-center justify-center ${
-                        businessType === 'restaurant' ? 'bg-indigo-600 text-white shadow-xs' : 'bg-indigo-100 text-indigo-700'
+                        businessType === 'restaurant' ? 'bg-[#C52031] text-white shadow-xs' : 'bg-[#FDF5F6] text-[#C52031]'
                       }`}>
                         <UtensilsCrossed className="w-4 h-4" />
                       </div>
                       {businessType === 'restaurant' && (
-                        <span className="w-5 h-5 rounded-full bg-indigo-600 text-white flex items-center justify-center text-xs font-bold">✓</span>
+                        <span className="w-5 h-5 rounded-full bg-[#C52031] text-white flex items-center justify-center text-xs font-bold">✓</span>
                       )}
                     </div>
                     <div className="mt-1">
-                      <p className={`text-xs font-bold ${businessType === 'restaurant' ? 'text-indigo-950' : 'text-slate-800'}`}>
+                      <p className={`text-xs font-bold ${businessType === 'restaurant' ? 'text-[#C52031]' : 'text-[#1F2937]'}`}>
                         Hotel & Restaurant
                       </p>
                       <p className="text-[10.5px] text-slate-500 leading-tight mt-0.5">
@@ -660,7 +660,7 @@ export default function AuthModal({
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-3 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white font-bold rounded-xl shadow-md shadow-indigo-600/25 flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50 text-sm mt-2"
+                className="w-full py-3 bg-[#C52031] hover:bg-[#A91B2A] text-white font-bold rounded-[6px] shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50 text-sm mt-2"
               >
                 {loading ? (
                   <>
@@ -681,7 +681,7 @@ export default function AuthModal({
                   <button
                     type="button"
                     onClick={() => handleSwitchTab('login')}
-                    className="text-indigo-600 hover:underline font-bold cursor-pointer"
+                    className="text-[#C52031] hover:underline font-bold cursor-pointer"
                   >
                     Sign In
                   </button>
@@ -717,7 +717,7 @@ export default function AuthModal({
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-3 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white font-bold rounded-xl shadow-md shadow-indigo-600/25 flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50 text-sm"
+                className="w-full py-3 bg-[#C52031] hover:bg-[#A91B2A] text-white font-bold rounded-[6px] shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50 text-sm"
               >
                 {loading ? (
                   <>
@@ -736,7 +736,7 @@ export default function AuthModal({
                 <button
                   type="button"
                   onClick={() => handleSwitchTab('login')}
-                  className="text-xs text-indigo-600 hover:underline font-semibold cursor-pointer"
+                  className="text-xs text-[#C52031] hover:underline font-semibold cursor-pointer"
                 >
                   ← Wapas Login Par Jayein
                 </button>

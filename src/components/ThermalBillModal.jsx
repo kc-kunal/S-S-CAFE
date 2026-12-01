@@ -17,7 +17,9 @@ import {
   normalizeReceiptData,
   printThermalReceiptDirectly,
   generatePlainTextReceipt,
-  getUpiPaymentQrUrl
+  getUpiPaymentQrUrl,
+  generateDynamicUpiQrDataUrl,
+  resolveEffectiveUpiId
 } from '../utils/thermalPrinter';
 
 export default function ThermalBillModal({
@@ -34,18 +36,32 @@ export default function ThermalBillModal({
   const [showGst, setShowGst] = useState(true);
   const [isCopied, setIsCopied] = useState(false);
   const [isPrinting, setIsPrinting] = useState(false);
+  const [dynamicQrDataUrl, setDynamicQrDataUrl] = useState('');
 
   useEffect(() => {
     if (initialMode) setSlipType(initialMode);
   }, [initialMode, orderData]);
 
-  if (!isOpen || !orderData) return null;
+  const data = (isOpen && orderData) ? normalizeReceiptData(orderData, cafeProfile || {}) : null;
+  const effectiveUpiId = data ? resolveEffectiveUpiId(data.cafe.upiId, data.cafe) : '';
 
-  const data = normalizeReceiptData(orderData, cafeProfile || {});
-  if (!data) return null;
+  useEffect(() => {
+    let cancelled = false;
+    if (!isOpen || !data || slipType !== 'bill' || !showUpiQr || data.totalAmount <= 0) {
+      setDynamicQrDataUrl('');
+      return;
+    }
+    generateDynamicUpiQrDataUrl(data.cafe.upiId, data.cafe.cafeName, data.totalAmount, data.billNo, data.cafe)
+      .then((url) => {
+        if (!cancelled) setDynamicQrDataUrl(url || '');
+      });
+    return () => { cancelled = true; };
+  }, [isOpen, slipType, showUpiQr, data?.totalAmount, data?.billNo, data?.cafe?.upiId, data?.cafe?.cafeName]);
 
-  const upiQrUrl = (slipType === 'bill' && showUpiQr && data.totalAmount > 0 && (data.cafe.upiId || data.cafe.upiQrImage))
-    ? getUpiPaymentQrUrl(data.cafe.upiId, data.cafe.cafeName, data.totalAmount, data.billNo, data.cafe)
+  if (!isOpen || !orderData || !data) return null;
+
+  const upiQrUrl = (slipType === 'bill' && showUpiQr && data.totalAmount > 0 && (effectiveUpiId || data.cafe.upiQrImage))
+    ? (dynamicQrDataUrl || getUpiPaymentQrUrl(data.cafe.upiId, data.cafe.cafeName, data.totalAmount, data.billNo, data.cafe))
     : '';
 
   const handlePrint = async (customKot = null) => {
@@ -78,20 +94,20 @@ export default function ThermalBillModal({
       <div className="bg-white rounded-3xl border border-slate-200 w-full max-w-2xl shadow-2xl overflow-hidden my-auto flex flex-col max-h-[92vh]">
         
         {/* Header Bar */}
-        <div className="bg-gradient-to-r from-stone-900 via-stone-850 to-stone-900 text-white p-4 sm:p-5 flex items-center justify-between shrink-0">
+        <div className="bg-[#0C1620] text-white p-4 sm:p-5 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-amber-500/20 border border-amber-400/30 text-amber-400 flex items-center justify-center shadow-lg">
+            <div className="w-10 h-10 rounded-xl bg-[#C52031]/20 border border-[#C52031]/40 text-rose-300 flex items-center justify-center shadow-lg">
               <Printer className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base font-bold tracking-tight text-white flex items-center gap-2">
+              <h3 className="font-heading text-base font-bold tracking-tight text-white flex items-center gap-2">
                 <span>Thermal Bill & KOT Print Station</span>
-                <span className="text-[10px] bg-amber-400 text-stone-950 font-black px-2 py-0.5 rounded-full uppercase">
+                <span className="text-[10px] bg-[#C52031] text-white font-bold px-2 py-0.5 rounded-full uppercase">
                   58mm / 80mm
                 </span>
               </h3>
-              <p className="text-xs text-stone-300">
-                Token: <strong className="text-amber-300">{data.billNo}</strong> • Amount: <strong className="text-emerald-400">₹{data.totalAmount}</strong> • {data.orderType}
+              <p className="text-xs text-[#9EAAB4]">
+                Token: <strong className="text-rose-300">{data.billNo}</strong> • Amount: <strong className="text-emerald-400">₹{data.totalAmount}</strong> • {data.orderType}
               </p>
             </div>
           </div>
@@ -99,23 +115,23 @@ export default function ThermalBillModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 text-stone-300 hover:text-white bg-white/10 hover:bg-white/20 rounded-full transition-colors cursor-pointer"
+            className="p-2 text-[#9EAAB4] hover:text-white bg-white/10 hover:bg-white/20 rounded-full transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Controls Toolbar */}
-        <div className="bg-stone-100 p-3 border-b border-stone-200 flex flex-wrap items-center justify-between gap-2 shrink-0 text-xs">
+        <div className="bg-[#F5F6F8] p-3 border-b border-[#E5E7EB] flex flex-wrap items-center justify-between gap-2 shrink-0 text-xs">
           {/* Slip Mode Toggle: Bill vs KOT */}
-          <div className="flex items-center bg-white border border-stone-300 p-0.5 rounded-xl shadow-2xs">
+          <div className="flex items-center bg-white border border-[#E5E7EB] p-0.5 rounded-lg">
             <button
               type="button"
               onClick={() => setSlipType('bill')}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded-lg font-bold transition-all cursor-pointer ${
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-md font-bold transition-all cursor-pointer ${
                 slipType === 'bill'
-                  ? 'bg-amber-600 text-white shadow-xs'
-                  : 'text-stone-600 hover:text-stone-900'
+                  ? 'bg-[#C52031] text-white shadow-xs'
+                  : 'text-[#6B7280] hover:text-[#1F2937]'
               }`}
             >
               <FileText className="w-3.5 h-3.5" />
@@ -124,10 +140,10 @@ export default function ThermalBillModal({
             <button
               type="button"
               onClick={() => setSlipType('kot')}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded-lg font-bold transition-all cursor-pointer ${
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-md font-bold transition-all cursor-pointer ${
                 slipType === 'kot'
-                  ? 'bg-amber-600 text-white shadow-xs'
-                  : 'text-stone-600 hover:text-stone-900'
+                  ? 'bg-[#C52031] text-white shadow-xs'
+                  : 'text-[#6B7280] hover:text-[#1F2937]'
               }`}
             >
               <Utensils className="w-3.5 h-3.5" />
@@ -380,9 +396,11 @@ export default function ThermalBillModal({
                 {upiQrUrl && (
                   <div className="text-center pt-2">
                     <div className="border-t border-dashed border-black my-1.5"></div>
-                    <div className="text-[9px] font-bold mb-1">SCAN QR TO PAY (₹{data.totalAmount})</div>
+                    <div className="text-[9px] font-bold mb-1">
+                      SCAN QR TO PAY (₹{data.totalAmount.toFixed(2)})
+                    </div>
                     <img src={upiQrUrl} alt="UPI QR" className="w-24 h-24 mx-auto border border-stone-200" />
-                    <div className="text-[8px] text-stone-500 mt-1">{data.cafe.upiId}</div>
+                    <div className="text-[8px] text-stone-500 mt-1">{effectiveUpiId || data.cafe.upiId}</div>
                   </div>
                 )}
 
@@ -438,7 +456,7 @@ export default function ThermalBillModal({
               type="button"
               onClick={() => handlePrint()}
               disabled={isPrinting}
-              className="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-6 py-2.5 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white text-xs font-black rounded-xl shadow-lg shadow-orange-600/30 cursor-pointer transition-all transform active:scale-98 disabled:opacity-50"
+              className="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-6 py-2.5 bg-[#C52031] hover:bg-[#A91B2A] text-white text-xs font-bold rounded-[4px] shadow-sm cursor-pointer transition-all active:scale-98 disabled:opacity-50"
             >
               {isPrinting ? (
                 <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />

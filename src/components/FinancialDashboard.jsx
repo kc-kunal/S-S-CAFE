@@ -354,7 +354,7 @@ export default function FinancialDashboard({
           <button
             type="button"
             onClick={onPromptUnlock}
-            className="px-5 py-2.5 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white font-bold text-xs rounded-xl shadow-md shadow-indigo-600/20 cursor-pointer transition-all active:scale-95"
+            className="px-5 py-2.5 bg-[#C52031] hover:bg-[#A91B2A] text-white font-bold text-xs rounded-[4px] shadow-sm cursor-pointer transition-all active:scale-95"
           >
             Enter Owner PIN to Unlock
           </button>
@@ -735,23 +735,23 @@ export default function FinancialDashboard({
           </div>
 
           {/* Step 3: Dukan Bills & Rent (Shows ACTUAL PAID BILLS ONLY) */}
-          <div className="p-3 rounded-xl bg-purple-50/70 border border-purple-200 flex flex-col justify-between min-w-0">
-            <span className="text-[9px] font-extrabold uppercase tracking-wider text-purple-800 block truncate">
+          <div className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E5E7EB] flex flex-col justify-between min-w-0">
+            <span className="text-[9px] font-bold uppercase tracking-wider text-[#6B7280] block truncate">
               3. (−) Dukan Bills & Kharch
             </span>
             <div className="my-1">
-              <span className="text-base sm:text-xl font-black text-purple-950 block truncate">
+              <span className="font-heading text-base sm:text-xl font-bold text-[#1F2937] block truncate">
                 -₹{filteredData.totalOverheadExpenses.toLocaleString()}
               </span>
             </div>
-            <div className="text-[10px] font-bold text-purple-700 space-y-0.5">
+            <div className="text-[10px] font-bold text-[#6B7280] space-y-0.5">
               <div className="truncate">
                 {filteredData.totalOverheadExpenses === 0
                   ? 'Aaj koi bill pay nahi hua (₹0)'
                   : `${filteredData.activeExpenses.length} bills paid (${filteredData.overheadPercentage}% of sales)`
                 }
               </div>
-              <div className="text-[9px] text-purple-600 font-medium truncate">
+              <div className="text-[9px] text-[#6B7280] font-medium truncate">
                 {filteredData.totalOverheadExpenses === 0
                   ? 'Bills pay karne par minus honge'
                   : 'Bijli, Rent, Staff, Gas, Ice'
@@ -1277,22 +1277,22 @@ export default function FinancialDashboard({
         </div>
 
         {/* Right: Dukan Bills & Expenses Breakdown */}
-        <div className="bg-white rounded-2xl border border-stone-200 p-3.5 sm:p-4 shadow-xs space-y-3">
-          <div className="flex items-center justify-between border-b border-stone-100 pb-2.5">
+        <div className="bg-white rounded-2xl border border-[#E5E7EB] p-3.5 sm:p-4 shadow-xs space-y-3">
+          <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-2.5">
             <div>
-              <h4 className="text-xs sm:text-sm font-extrabold text-stone-900 flex items-center gap-1.5">
-                <Receipt className="w-4 h-4 text-purple-600" />
+              <h4 className="font-heading text-xs sm:text-sm font-bold text-[#1F2937] flex items-center gap-1.5">
+                <Receipt className="w-4 h-4 text-[#C52031]" />
                 <span>📊 Dukan Bills & Kharcha Breakdown</span>
               </h4>
-              <p className="text-[10px] text-stone-400">Rent, Bijli, Staff Salary, Gas aur Wi-Fi kharcha</p>
+              <p className="text-[10px] text-[#6B7280]">Rent, Bijli, Staff Salary, Gas aur Wi-Fi kharcha</p>
             </div>
-            <span className="text-xs font-black text-purple-900 bg-purple-50 px-2 py-0.5 rounded-lg border border-purple-200">
+            <span className="text-xs font-bold text-[#C52031] bg-[#FDF5F6] px-2 py-0.5 rounded-lg border border-[#F5C6CB]">
               Total: ₹{filteredData.totalOverheadExpenses.toLocaleString()}
             </span>
           </div>
 
           {Object.keys(filteredData.expenseBreakdown).length === 0 ? (
-            <p className="text-xs text-stone-400 py-6 text-center">Is timeframe me koi bill/kharcha log nahi hai.</p>
+            <p className="text-xs text-[#6B7280] py-6 text-center">Is timeframe me koi bill/kharcha log nahi hai.</p>
           ) : (
             <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
               {Object.entries(filteredData.expenseBreakdown).map(([cat, amount]) => {
@@ -1301,14 +1301,14 @@ export default function FinancialDashboard({
                   : 0;
 
                 return (
-                  <div key={cat} className="p-2.5 rounded-xl bg-stone-50 border border-stone-200/80 space-y-1">
+                  <div key={cat} className="p-2.5 rounded-xl bg-[#F8FAFC] border border-[#E5E7EB] space-y-1">
                     <div className="flex items-center justify-between text-xs font-bold">
-                      <span className="text-stone-900">{cat}</span>
-                      <span className="text-purple-900 font-black">₹{amount.toLocaleString()} ({percentage}%)</span>
+                      <span className="text-[#1F2937]">{cat}</span>
+                      <span className="text-[#C52031] font-bold">₹{amount.toLocaleString()} ({percentage}%)</span>
                     </div>
-                    <div className="w-full bg-stone-200 rounded-full h-1.5 overflow-hidden">
+                    <div className="w-full bg-[#E5E7EB] rounded-full h-1.5 overflow-hidden">
                       <div
-                        className="bg-purple-600 h-1.5 rounded-full transition-all"
+                        className="bg-[#C52031] h-1.5 rounded-full transition-all"
                         style={{ width: `${percentage}%` }}
                       />
                     </div>
@@ -1322,17 +1322,17 @@ export default function FinancialDashboard({
       </div>
 
       {/* 📋 BOTTOM SECTION: TABBED PURCHASES & WASTAGE LOGS */}
-      <div className="bg-white rounded-2xl border border-stone-200 p-3.5 sm:p-4 shadow-xs space-y-3">
+      <div className="bg-white rounded-2xl border border-[#E5E7EB] p-3.5 sm:p-4 shadow-xs space-y-3">
 
         {/* Tab Switcher Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-stone-100 pb-2.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#E5E7EB] pb-2.5">
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => setActiveBottomTab('purchases')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${activeBottomTab === 'purchases'
-                  ? 'bg-amber-600 text-white shadow-xs'
-                  : 'bg-stone-100 text-stone-600 hover:text-stone-900'
+              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${activeBottomTab === 'purchases'
+                  ? 'bg-[#1D2530] text-white shadow-xs'
+                  : 'bg-[#F5F6F8] text-[#6B7280] hover:text-[#1F2937]'
                 }`}
             >
               <PackageCheck className="w-3.5 h-3.5" />
@@ -1342,9 +1342,9 @@ export default function FinancialDashboard({
             <button
               type="button"
               onClick={() => setActiveBottomTab('expenses')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${activeBottomTab === 'expenses'
-                  ? 'bg-purple-600 text-white shadow-xs'
-                  : 'bg-stone-100 text-stone-600 hover:text-stone-900'
+              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${activeBottomTab === 'expenses'
+                  ? 'bg-[#C52031] text-white shadow-xs'
+                  : 'bg-[#F5F6F8] text-[#6B7280] hover:text-[#1F2937]'
                 }`}
             >
               <Receipt className="w-3.5 h-3.5" />

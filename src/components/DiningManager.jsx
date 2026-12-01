@@ -435,35 +435,35 @@ export default function DiningManager({
                 return (
                   <div
                     key={order.id}
-                    className={`bg-white rounded-2xl p-4 border transition-all flex flex-col justify-between shadow-xs relative overflow-hidden ${
+                    className={`bg-white rounded-xl p-4 border transition-all flex flex-col justify-between shadow-xs relative overflow-hidden ${
                       isPending 
-                        ? 'border-amber-400 ring-2 ring-amber-400/25 shadow-amber-500/10'
+                        ? 'border-[#C52031] ring-2 ring-[#C52031]/20'
                         : isPreparing
-                          ? 'border-blue-300 ring-1 ring-blue-300/40'
+                          ? 'border-amber-300 ring-1 ring-amber-300/40'
                           : isServed
-                            ? 'border-purple-300'
-                            : 'border-stone-200 opacity-80'
+                            ? 'border-[#1D2530]/30'
+                            : 'border-[#E5E7EB] opacity-85'
                     }`}
                   >
                     {/* Top Row: Table Badge & Status */}
                     <div>
-                      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-stone-100">
+                      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#E5E7EB]">
                         <div className="flex items-center gap-2">
-                          <span className={`w-9 h-9 rounded-xl font-black text-xs flex items-center justify-center shadow-xs ${
+                          <span className={`w-9 h-9 rounded-lg font-bold text-xs flex items-center justify-center shadow-2xs ${
                             isPending 
-                              ? 'bg-amber-500 text-stone-950 font-black' 
+                              ? 'bg-[#C52031] text-white' 
                               : isPreparing
-                              ? 'bg-blue-600 text-white'
+                              ? 'bg-amber-400 text-[#1F2937]'
                               : isServed
-                              ? 'bg-purple-600 text-white'
-                              : 'bg-emerald-600 text-white'
+                              ? 'bg-[#1D2530] text-white'
+                              : 'bg-[#047857] text-white'
                           }`}>
                             #{order.tableNumber}
                           </span>
                           <div>
-                            <span className="text-xs font-bold text-stone-900">Table #{order.tableNumber}</span>
-                            <div className="text-[10px] text-stone-400 flex items-center gap-1">
-                              <Clock className="w-3 h-3 text-stone-400" />
+                            <span className="text-xs font-bold text-[#1F2937]">Table #{order.tableNumber}</span>
+                            <div className="text-[10px] text-[#6B7280] flex items-center gap-1">
+                              <Clock className="w-3 h-3 text-[#6B7280]" />
                               <span>{order.createdAt ? new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Just now'}</span>
                             </div>
                           </div>
@@ -471,16 +471,16 @@ export default function DiningManager({
 
                         {/* Status Badge */}
                         <div className="text-right">
-                          <span className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full ${
+                          <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
                             isPending
-                              ? 'bg-amber-100 text-amber-900 border border-amber-300 animate-pulse'
+                              ? 'bg-[#FDF5F6] text-[#C52031] border border-[#F5C6CB] animate-pulse'
                               : isPreparing
-                                ? 'bg-blue-100 text-blue-800 border border-blue-200'
+                                ? 'bg-amber-50 text-amber-800 border border-amber-200'
                                 : isServed
-                                  ? 'bg-purple-100 text-purple-800 border border-purple-200'
-                                  : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                  ? 'bg-[#F5F6F8] text-[#1D2530] border border-[#E5E7EB]'
+                                  : 'bg-emerald-50 text-[#047857] border border-emerald-200'
                           }`}>
-                            {isPending ? '🟡 New Order' : isPreparing ? '🔵 In Kitchen' : isServed ? '🟣 Served' : '🟢 Billed'}
+                            {isPending ? '🔴 New Order' : isPreparing ? '🟡 In Kitchen' : isServed ? '⚫ Served' : '🟢 Billed'}
                           </span>
                         </div>
                       </div>
@@ -519,7 +519,7 @@ export default function DiningManager({
                         {isPending && (
                           <button
                             onClick={() => onUpdateOrderStatus(order.id, 'preparing')}
-                            className="flex-1 py-1.5 px-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1 cursor-pointer shadow-xs active:scale-95"
+                            className="flex-1 py-1.5 px-2.5 bg-[#1D2530] hover:bg-[#141D26] text-white rounded-md text-xs font-bold transition-all flex items-center justify-center gap-1 cursor-pointer shadow-2xs active:scale-95"
                           >
                             <ChefHat className="w-3.5 h-3.5" />
                             <span>Prepare in Kitchen</span>
@@ -529,7 +529,7 @@ export default function DiningManager({
                         {isPreparing && (
                           <button
                             onClick={() => onUpdateOrderStatus(order.id, 'served')}
-                            className="flex-1 py-1.5 px-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1 cursor-pointer shadow-xs active:scale-95"
+                            className="flex-1 py-1.5 px-2.5 bg-[#1D2530] hover:bg-[#141D26] text-white rounded-md text-xs font-bold transition-all flex items-center justify-center gap-1 cursor-pointer shadow-2xs active:scale-95"
                           >
                             <Utensils className="w-3.5 h-3.5" />
                             <span>Mark Served</span>
@@ -539,7 +539,7 @@ export default function DiningManager({
                         {!isBilled && (
                           <button
                             onClick={() => setSettlingOrder(order)}
-                            className="flex-1 py-1.5 px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1 cursor-pointer shadow-xs active:scale-95"
+                            className="flex-1 py-1.5 px-2.5 bg-[#C52031] hover:bg-[#A91B2A] text-white rounded-md text-xs font-bold transition-all flex items-center justify-center gap-1 cursor-pointer shadow-2xs active:scale-95"
                           >
                             <Receipt className="w-3.5 h-3.5" />
                             <span>Punch Bill (₹{order.totalAmount})</span>

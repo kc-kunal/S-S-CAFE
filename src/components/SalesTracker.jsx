@@ -55,15 +55,22 @@ export const extractTokenNumber = (tokenStr) => {
   return null;
 };
 
-// 🎫 Calculate next Counter Token for selected date based on punched salesLogs + localStorage
-export const getNextCounterTokenInfo = (salesLogs = [], targetDate = '') => {
+// 📅 Helper to extract YYYY-MM month key so tokens run continuously across days and reset on new month
+export const getTokenMonthKey = (targetDate = '') => {
   const dateStr = String(targetDate || getTodayDateString(0)).trim();
+  const match = dateStr.match(/^(\d{4}-\d{2})/);
+  return match ? match[1] : getTodayDateString(0).slice(0, 7);
+};
+
+// 🎫 Calculate next Counter Token for selected month (continues daily, resets to 101 on month change)
+export const getNextCounterTokenInfo = (salesLogs = [], targetDate = '') => {
+  const monthKey = getTokenMonthKey(targetDate);
   let maxPunched = 0;
 
   if (Array.isArray(salesLogs)) {
     salesLogs.forEach(s => {
       const sDate = String(s.date || '').trim();
-      if (sDate === dateStr && s.platformOrderId) {
+      if (sDate.slice(0, 7) === monthKey && s.platformOrderId) {
         const pm = String(s.paymentMethod || '').toLowerCase();
         const isCounterOrder = !pm || 
           pm.includes('cash') || 
@@ -86,7 +93,7 @@ export const getNextCounterTokenInfo = (salesLogs = [], targetDate = '') => {
 
   let storedNext = 0;
   try {
-    const stored = localStorage.getItem(`cafe_counter_token_${dateStr}`);
+    const stored = localStorage.getItem(`cafe_counter_token_month_${monthKey}`);
     if (stored) {
       const parsed = parseInt(stored, 10);
       if (!isNaN(parsed) && parsed > 0 && parsed < 100000) {
@@ -111,15 +118,16 @@ export const getNextCounterTokenInfo = (salesLogs = [], targetDate = '') => {
   };
 };
 
-// 🛵 Calculate next Online Token for selected date & platform
+// 🛵 Calculate next Online Token for selected month & platform (continues daily, resets to 101 on month change)
 export const getNextOnlineTokenInfo = (salesLogs = [], targetDate = '', platform = 'Swiggy') => {
-  const dateStr = String(targetDate || getTodayDateString(0)).trim();
+  const monthKey = getTokenMonthKey(targetDate);
   const prefix = platform === 'Swiggy' ? 'SWG' : 'ZOM';
   let maxPunched = 0;
 
   if (Array.isArray(salesLogs)) {
     salesLogs.forEach(s => {
-      if (s.date === dateStr && s.platformOrderId) {
+      const sDate = String(s.date || '').trim();
+      if (sDate.slice(0, 7) === monthKey && s.platformOrderId) {
         const isPlatform = s.paymentMethod && 
           String(s.paymentMethod).toLowerCase() === platform.toLowerCase();
         const hasPrefix = new RegExp(prefix, 'i').test(s.platformOrderId);
@@ -136,7 +144,7 @@ export const getNextOnlineTokenInfo = (salesLogs = [], targetDate = '', platform
 
   let storedNext = 0;
   try {
-    const stored = localStorage.getItem(`cafe_online_token_${platform}_${dateStr}`);
+    const stored = localStorage.getItem(`cafe_online_token_month_${platform}_${monthKey}`);
     if (stored) {
       const parsed = parseInt(stored, 10);
       if (!isNaN(parsed) && parsed > 0 && parsed < 100000) {
@@ -150,7 +158,7 @@ export const getNextOnlineTokenInfo = (salesLogs = [], targetDate = '', platform
   let nextNum = 101;
   if (maxPunched > 0) {
     nextNum = Math.max(maxPunched + 1, storedNext);
-  } else if (storedNext > 0) {
+  } else if (salesLogs.length === 0 && storedNext > 0) {
     nextNum = storedNext;
   }
 
@@ -248,10 +256,10 @@ export default function SalesTracker({
   const [khataCustomerName, setKhataCustomerName] = useState('');
   const [khataCustomerPhone, setKhataCustomerPhone] = useState('');
   const [counterTokenNum, setCounterTokenNum] = useState(() => {
-    return getNextCounterTokenInfo(salesLogs, new Date().toISOString().split('T')[0]).nextNum;
+    return getNextCounterTokenInfo(salesLogs, todayDateStr).nextNum;
   });
   const [counterToken, setCounterToken] = useState(() => {
-    return getNextCounterTokenInfo(salesLogs, new Date().toISOString().split('T')[0]).tokenStr;
+    return getNextCounterTokenInfo(salesLogs, todayDateStr).tokenStr;
   });
   const [counterNotes, setCounterNotes] = useState('');
   const [counterDiscount, setCounterDiscount] = useState(0);
@@ -260,33 +268,34 @@ export default function SalesTracker({
   // 🛵 Online Aggregator (Swiggy / Zomato) State
   const [onlinePlatform, setOnlinePlatform] = useState('Swiggy'); // 'Swiggy' or 'Zomato'
   const [onlineTokenNum, setOnlineTokenNum] = useState(() => {
-    return getNextOnlineTokenInfo(salesLogs, new Date().toISOString().split('T')[0], 'Swiggy').nextNum;
+    return getNextOnlineTokenInfo(salesLogs, todayDateStr, 'Swiggy').nextNum;
   });
   const [onlineToken, setOnlineToken] = useState(() => {
-    return getNextOnlineTokenInfo(salesLogs, new Date().toISOString().split('T')[0], 'Swiggy').tokenStr;
+    return getNextOnlineTokenInfo(salesLogs, todayDateStr, 'Swiggy').tokenStr;
   });
   const [onlineRiderNotes, setOnlineRiderNotes] = useState('');
   const [onlineDiscountType, setOnlineDiscountType] = useState('none');
   const [onlineCustomDiscount, setOnlineCustomDiscount] = useState('');
   const [onlinePackaging, setOnlinePackaging] = useState(0);
 
-  // 🔄 Sync Counter Token automatically with today's punched orders & localStorage
-  const lastCounterDateRef = useRef(saleDate);
+  // 🔄 Sync Counter Token automatically with current month's punched orders & localStorage
+  const lastCounterMonthRef = useRef(getTokenMonthKey(saleDate));
   useEffect(() => {
-    const dateChanged = lastCounterDateRef.current !== saleDate;
-    lastCounterDateRef.current = saleDate;
+    const currentMonth = getTokenMonthKey(saleDate);
+    const monthChanged = lastCounterMonthRef.current !== currentMonth;
+    lastCounterMonthRef.current = currentMonth;
 
     const info = getNextCounterTokenInfo(salesLogs, saleDate);
-    if (dateChanged || counterTokenNum < info.nextNum) {
+    if (!editingOrderInfo && (monthChanged || counterTokenNum < info.nextNum)) {
       setCounterTokenNum(info.nextNum);
       setCounterToken(info.tokenStr);
     }
-  }, [salesLogs, saleDate]);
+  }, [salesLogs, saleDate, editingOrderInfo]);
 
-  // 🔄 Sync Online Token automatically with today's punched online orders & localStorage
-  const lastOnlineKeyRef = useRef(`${saleDate}_${onlinePlatform}`);
+  // 🔄 Sync Online Token automatically with current month's punched online orders & localStorage
+  const lastOnlineKeyRef = useRef(`${getTokenMonthKey(saleDate)}_${onlinePlatform}`);
   useEffect(() => {
-    const key = `${saleDate}_${onlinePlatform}`;
+    const key = `${getTokenMonthKey(saleDate)}_${onlinePlatform}`;
     const keyChanged = lastOnlineKeyRef.current !== key;
     lastOnlineKeyRef.current = key;
 
@@ -301,32 +310,31 @@ export default function SalesTracker({
   const [sessionPunchedOrders, setSessionPunchedOrders] = useState([]);
 
   // 🎨 Dynamic theme colors for payment channels (Cash=Green, UPI=Sky Blue, Khata=Amber, Swiggy=Orange, Zomato=Red)
-  // 🎨 Custom Color Palette:
-  // --color-ivory: #F5F3ED (Clean, warm paper background)
-  // --color-sand:  #EAE9DF (Muted parchment for light card contrast)
-  // --color-sage:  #C6D3C0 (Soft sage accent)
-  // --color-olive: #849681 (Muted natural olive for metadata)
-  // --color-pine:  #293B35 (Deep forest green for text & contrast)
+  // 🌿 Standard dietary helper for veg/non-veg left stripe indicator
+  const isNonVegItem = (itemName = '') => /\b(chicken|egg|mutton|fish|prawn|omelette|keema|non-veg|nonveg)\b/i.test(String(itemName));
+
+  // 🎨 High-Contrast Restaurant POS Theme (Inspired by clean QSR billing ergonomics)
+  // Canvas: #F3F4F6 | Card: #FFFFFF | Border: #E5E7EB | Primary: #C52031 | Dark: #1D2530 | Veg: #047857
   const currentTheme = useMemo(() => {
     return {
-      id: 'nature-pine-palette',
-      name: 'Pine & Ivory Nature Palette',
-      tabActive: 'bg-[#293B35] text-[#F5F3ED] shadow-sm font-black',
-      tabIcon: 'bg-[#293B35] text-[#F5F3ED]',
-      tabBadge: 'bg-[#EAE9DF] text-[#293B35] border-[#C6D3C0]',
-      cartQtyPill: 'bg-[#293B35] text-[#F5F3ED]',
-      pillActive: 'bg-[#293B35] text-[#F5F3ED] shadow-xs',
-      dot: 'bg-[#849681]',
-      cardActive: 'bg-[#EAE9DF]/70 border-[#849681] ring-2 ring-[#C6D3C0] shadow-xs',
-      inCartBadge: 'bg-[#C6D3C0] text-[#293B35]',
-      addBtn: 'bg-[#293B35] hover:bg-[#1e2e29] text-white shadow-xs',
-      padIcon: 'bg-[#293B35] text-[#F5F3ED]',
-      padBadge: 'bg-[#EAE9DF] text-[#293B35] border-[#C6D3C0]',
-      padQtyBtn: 'bg-[#EAE9DF] hover:bg-[#C6D3C0] text-[#293B35] border border-[#C6D3C0]',
-      totalText: 'text-[#293B35] font-black',
-      punchBtn: 'bg-[#293B35] hover:bg-[#1e2e29] text-white shadow-sm shadow-[#293B35]/25 active:scale-98',
-      emptyIconText: 'text-[#849681]',
-      focusRing: 'focus:ring-[#C6D3C0]'
+      id: 'qsr-crimson-pos',
+      name: 'Clean Restaurant POS Theme',
+      tabActive: 'bg-[#C52031] text-white shadow-xs font-bold',
+      tabIcon: 'bg-[#C52031] text-white',
+      tabBadge: 'bg-[#FDF5F6] text-[#C52031] border-[#F5C6CB]',
+      cartQtyPill: 'bg-[#C52031] text-white',
+      pillActive: 'bg-[#C52031] text-white shadow-xs',
+      dot: 'bg-[#C52031]',
+      cardActive: 'bg-[#FDF5F6] border-[#C52031] ring-1 ring-[#C52031]/30 shadow-xs',
+      inCartBadge: 'bg-[#C52031] text-white',
+      addBtn: 'bg-[#C52031] hover:bg-[#A91B2A] text-white shadow-2xs',
+      padIcon: 'bg-[#C52031] text-white',
+      padBadge: 'bg-[#FDF5F6] text-[#C52031] border-[#F5C6CB]',
+      padQtyBtn: 'bg-white hover:bg-[#FDF5F6] text-[#C52031] border border-[#E5E7EB]',
+      totalText: 'text-[#C52031] font-extrabold',
+      punchBtn: 'bg-[#C52031] hover:bg-[#A91B2A] text-white shadow-sm shadow-[#C52031]/20 active:scale-98',
+      emptyIconText: 'text-[#C52031]',
+      focusRing: 'focus:ring-[#C52031]/25'
     };
   }, []);
 
@@ -716,7 +724,7 @@ export default function SalesTracker({
     setCounterTokenNum(nextTokenNum);
     setCounterToken(`C-${nextTokenNum}`);
     try {
-      localStorage.setItem(`cafe_counter_token_${saleDate}`, String(nextTokenNum));
+      localStorage.setItem(`cafe_counter_token_month_${getTokenMonthKey(saleDate)}`, String(nextTokenNum));
     } catch (e) {}
 
     // Ensure history filter shows this order's date immediately
@@ -909,7 +917,7 @@ export default function SalesTracker({
     const nextPrefix = onlinePlatform === 'Swiggy' ? 'SWG' : 'ZOM';
     setOnlineToken(`${nextPrefix}-${nextTokenNum}`);
     try {
-      localStorage.setItem(`cafe_online_token_${onlinePlatform}_${saleDate}`, String(nextTokenNum));
+      localStorage.setItem(`cafe_online_token_month_${onlinePlatform}_${getTokenMonthKey(saleDate)}`, String(nextTokenNum));
     } catch (e) {}
 
     // Ensure history filter shows this order's date immediately
@@ -1241,268 +1249,283 @@ export default function SalesTracker({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
       
-      {/* ⚡ UNIFIED STREAMLINED POS MENU STATION (Left 9 cols — ~75% / 70% width) */}
-      <div id="pos-order-punch-station" className="lg:col-span-9 xl:col-span-9 2xl:col-span-9 bg-[#F5F3ED] rounded-2xl border border-[#EAE9DF] shadow-2xs p-2.5 sm:p-3 space-y-2.5 scroll-mt-4">
+      {/* ⚡ UNIFIED 3-ZONE POS MENU & CATEGORY STATION (Left 9 cols — ~75% / 70% width) */}
+      <div id="pos-order-punch-station" className="lg:col-span-9 xl:col-span-9 2xl:col-span-9 bg-white rounded-xl border border-[#E5E7EB] shadow-xs p-2.5 sm:p-3.5 space-y-3 scroll-mt-4">
             
-            {/* Search & Category Pills + Date */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
-              {/* Category Pills */}
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none flex-1">
+            {/* Top Utility Bar: Search Item + Date Picker + Horizontal Scrollable Categories */}
+            <div className="flex flex-col gap-2.5 border-b border-[#E5E7EB] pb-2.5">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
+                <div className="flex-1 relative">
+                  <Search className="w-4 h-4 text-[#6B7280] absolute left-3 top-2" />
+                  <input
+                    type="text"
+                    placeholder="Search item..."
+                    value={posSearch}
+                    onChange={(e) => setPosSearch(e.target.value)}
+                    className="w-full pl-9 pr-3 py-1.5 bg-[#F5F6F8] border border-[#E5E7EB] rounded-lg text-xs text-[#1F2937] placeholder:text-[#6B7280] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#C52031]/20 focus:border-[#C52031] font-medium transition-all"
+                  />
+                </div>
+                <div className="flex items-center gap-1.5 bg-[#F5F6F8] px-2.5 py-1.5 rounded-lg border border-[#E5E7EB] text-xs font-semibold text-[#1F2937] shrink-0">
+                  <span className="text-[10px] uppercase text-[#6B7280] font-bold tracking-wider">Date:</span>
+                  <input
+                    type="date"
+                    value={saleDate}
+                    onChange={(e) => handleSaleDateChange(e.target.value)}
+                    className="bg-transparent text-xs font-bold text-[#1F2937] focus:outline-none cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              {/* Horizontal Scrollable Category Pills (Directly below Search & Date) */}
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
                 {categories.map((cat) => (
                   <button
                     key={cat}
                     type="button"
                     onClick={() => setSelectedCategory(cat)}
-                    className={`px-2.5 py-1 rounded-full text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
+                    className={`px-3 py-1 rounded-md text-xs font-semibold transition-all whitespace-nowrap cursor-pointer shrink-0 ${
                       selectedCategory === cat
-                        ? currentTheme.pillActive
-                        : 'bg-white border border-[#EAE9DF] text-[#849681] hover:bg-[#EAE9DF]/60 hover:text-[#293B35]'
+                        ? 'bg-[#C52031] text-white shadow-2xs font-bold'
+                        : 'bg-[#F5F6F8] border border-[#E5E7EB] text-[#6B7280] hover:text-[#1F2937] hover:bg-[#FDF5F6]'
                     }`}
                   >
                     {cat}
                   </button>
                 ))}
               </div>
-
-              {/* POS Menu Search & Date Picker */}
-              <div className="flex items-center gap-2 shrink-0">
-                <div className="w-full sm:w-48 relative">
-                  <Search className="w-3.5 h-3.5 text-[#849681] absolute left-2.5 top-2" />
-                  <input
-                    type="text"
-                    placeholder="Search dish to add..."
-                    value={posSearch}
-                    onChange={(e) => setPosSearch(e.target.value)}
-                    className="w-full pl-8 pr-2.5 py-1.5 bg-white border border-[#EAE9DF] rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-[#C6D3C0] focus:border-[#849681] text-[#293B35] font-medium"
-                  />
-                </div>
-                <div className="flex items-center gap-1 bg-white px-2 py-1 rounded-lg border border-[#EAE9DF] text-xs font-bold text-[#293B35] shrink-0 shadow-2xs">
-                  <span className="text-[10px] uppercase text-[#849681] font-extrabold">Date:</span>
-                  <input
-                    type="date"
-                    value={saleDate}
-                    onChange={(e) => handleSaleDateChange(e.target.value)}
-                    className="bg-transparent text-xs font-bold text-[#293B35] focus:outline-none cursor-pointer"
-                  />
-                </div>
-              </div>
             </div>
 
             {/* Warning Banner */}
             {warningMessage && (
-              <div className="p-2.5 bg-rose-50 border border-rose-300 rounded-xl flex items-center justify-between animate-in fade-in">
-                <div className="flex items-center space-x-2 text-rose-800 text-xs font-bold">
+              <div className="p-2.5 bg-[#FDF5F6] border border-[#F5C6CB] rounded-lg flex items-center justify-between animate-in fade-in">
+                <div className="flex items-center space-x-2 text-[#C52031] text-xs font-bold">
                   <span>⚠️</span>
                   <span>{warningMessage}</span>
                 </div>
                 <button
                   onClick={() => setWarningMessage(null)}
-                  className="text-rose-500 hover:text-rose-800 text-xs font-bold cursor-pointer"
+                  className="text-[#C52031] hover:text-[#A91B2A] text-xs font-bold cursor-pointer"
                 >
                   Dismiss
                 </button>
               </div>
             )}
 
-            {/* Touch Grid of Menu Items */}
+            {/* Touch Grid of Menu Items (Full Width under Scrollable Categories) */}
             <div className="max-h-[500px] lg:max-h-[550px] xl:max-h-[600px] overflow-y-auto pr-1">
-              {Object.keys(groupedMenuItems).length === 0 ? (
-                <div className="py-8 text-center text-stone-400">
-                  <ShoppingBag className="w-8 h-8 mx-auto mb-1.5 opacity-40" />
-                  <p className="text-xs font-semibold">No menu items found for this filter.</p>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  {Object.entries(groupedMenuItems).map(([category, items]) => (
-                    <div key={category} className="space-y-2.5">
-                      <div className="flex items-center space-x-2 border-b border-stone-100 pb-1.5">
-                        <span className={`w-2 h-2 rounded-full ${currentTheme.dot}`}></span>
-                        <h4 className="text-xs font-black text-stone-800 uppercase tracking-wider">
-                          {category} <span className="text-[11px] text-stone-400 font-normal">({items.length})</span>
-                        </h4>
-                      </div>
+                {Object.keys(groupedMenuItems).length === 0 ? (
+                  <div className="py-10 text-center text-[#6B7280]">
+                    <ShoppingBag className="w-8 h-8 mx-auto mb-1.5 opacity-40" />
+                    <p className="text-xs font-semibold">No menu items found for this filter.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {Object.entries(groupedMenuItems).map(([category, items]) => (
+                      <div key={category} className="space-y-2">
+                        <div className="flex items-center space-x-2 border-b border-[#E5E7EB] pb-1.5">
+                          <span className="w-2 h-2 rounded-full bg-[#C52031]"></span>
+                          <h4 className="font-heading text-xs font-bold text-[#1F2937] uppercase tracking-wider">
+                            {category} <span className="text-[11px] text-[#6B7280] font-normal">({items.length})</span>
+                          </h4>
+                        </div>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-5 2xl:grid-cols-5 gap-2">
-                        {items.map((item) => {
-                          const stockStatus = getRecipeStockStatus(item);
-                          const currentCart = punchTab === 'counter' ? counterCart : onlineCart;
-                          const inCartQty = currentCart[item.id]?.qty || 0;
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-5 2xl:grid-cols-5 gap-2">
+                          {items.map((item) => {
+                            const stockStatus = getRecipeStockStatus(item);
+                            const currentCart = punchTab === 'counter' ? counterCart : onlineCart;
+                            const inCartQty = currentCart[item.id]?.qty || 0;
+                            const nonVeg = isNonVegItem(item.name);
+                            const stripeColor = item.isAvailable === false
+                              ? 'border-l-gray-300'
+                              : stockStatus.isOutOfStock
+                              ? 'border-l-amber-500'
+                              : nonVeg
+                              ? 'border-l-[#C52031]'
+                              : 'border-l-[#047857]';
 
-                          return (
-                            <div
-                              key={item.id}
-                              onClick={() => {
-                                if (item.isAvailable !== false) {
-                                  if (punchTab === 'counter') handleAddToCounterCart(item, 1);
-                                  else handleAddToOnlineCart(item, 1);
-                                }
-                              }}
-                              className={`p-2 sm:p-2.5 rounded-xl border transition-all flex flex-col justify-between cursor-pointer select-none group relative ${
-                                item.isAvailable === false
-                                  ? 'bg-stone-100 border-stone-200 opacity-50 cursor-not-allowed'
-                                  : stockStatus.isOutOfStock
-                                  ? inCartQty > 0
-                                    ? currentTheme.cardActive
-                                    : 'bg-amber-50/25 hover:bg-amber-100/40 border-amber-300 hover:border-amber-400 shadow-2xs hover:shadow-xs active:scale-[0.98]'
-                                  : inCartQty > 0
-                                  ? currentTheme.cardActive
-                                  : 'bg-white hover:bg-[#EAE9DF]/50 border-[#EAE9DF] hover:border-[#849681] shadow-2xs hover:shadow-xs active:scale-[0.98]'
-                              }`}
-                            >
-                              {/* Top: Name & Price */}
-                              <div>
-                                <div className="flex items-start justify-between gap-1.5">
-                                  <h5 className="text-[11px] sm:text-xs font-bold text-[#293B35] break-words leading-snug group-hover:text-[#293B35]" title={item.name}>
-                                    {item.name}
-                                  </h5>
-                                  <span className="text-[11px] sm:text-xs font-black text-[#293B35] shrink-0">
-                                    ₹{item.sellingPrice}
-                                  </span>
-                                </div>
-
-                                {/* Badges: Stock & In-Cart */}
-                                <div className="flex items-center justify-between gap-1 mt-1 text-[9px]">
-                                  {item.isAvailable === false ? (
-                                    <span className="font-extrabold text-stone-500 bg-stone-100 px-1 py-0.2 rounded">
-                                      Disabled
-                                    </span>
-                                  ) : stockStatus.isOutOfStock ? (
-                                    <span 
-                                      className="font-bold text-amber-800 bg-amber-100 px-1 py-0.2 rounded border border-amber-300 truncate max-w-[95px]"
-                                      title="Negative stock allowed: Billing nahi rukegi, maal khareedne par auto-adjust hoga"
-                                    >
-                                      ⚠️ 0 left (Billing On)
-                                    </span>
-                                  ) : (
-                                    <span className="font-semibold text-emerald-800 bg-emerald-50 px-1 py-0.2 rounded border border-emerald-200 truncate max-w-[70px]">
-                                      ✓ {stockStatus.maxPortions} left
-                                    </span>
-                                  )}
-
-                                  {inCartQty > 0 && (
-                                    <span className={`font-black px-1.5 py-0.2 rounded-full text-white shrink-0 ${currentTheme.inCartBadge}`}>
-                                      {inCartQty} in Cart
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-
-                              {/* Quick Add Buttons: [-1] [+Add/+1] [+5] */}
-                              <div 
-                                className="mt-1.5 pt-1.5 border-t border-stone-100 flex items-center gap-1"
-                                onClick={(e) => e.stopPropagation()}
+                            return (
+                              <div
+                                key={item.id}
+                                onClick={() => {
+                                  if (item.isAvailable !== false) {
+                                    if (punchTab === 'counter') handleAddToCounterCart(item, 1);
+                                    else handleAddToOnlineCart(item, 1);
+                                  }
+                                }}
+                                className={`p-2.5 rounded-lg border border-l-[3.5px] ${stripeColor} transition-all flex flex-col justify-between cursor-pointer select-none group relative ${
+                                  item.isAvailable === false
+                                    ? 'bg-[#F3F4F6] border-[#E5E7EB] opacity-50 cursor-not-allowed'
+                                    : inCartQty > 0
+                                    ? 'bg-[#FDF5F6] border-[#C52031] ring-1 ring-[#C52031]/25 shadow-xs'
+                                    : stockStatus.isOutOfStock
+                                    ? 'bg-amber-50/20 hover:bg-amber-50/50 border-[#E5E7EB] hover:border-amber-400 shadow-2xs active:scale-[0.98]'
+                                    : 'bg-white hover:bg-[#F5F6F8] border-[#E5E7EB] hover:border-[#C52031]/50 shadow-2xs hover:shadow-xs active:scale-[0.98]'
+                                }`}
                               >
-                                {inCartQty > 0 ? (
-                                  <>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        if (punchTab === 'counter') handleUpdateCounterCartQty(item.id, -1);
-                                        else handleUpdateOnlineCartQty(item.id, -1);
-                                      }}
-                                      className="w-6 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[11px] font-black transition-all cursor-pointer active:scale-95 flex items-center justify-center shrink-0"
-                                      title="Decrease Qty"
-                                    >
-                                      -1
-                                    </button>
+                                {/* Top: Dietary Indicator + Name & Price */}
+                                <div>
+                                  <div className="flex items-start justify-between gap-1.5">
+                                    <div className="flex items-start gap-1.5 min-w-0">
+                                      <span
+                                        className={`mt-0.5 w-3 h-3 rounded-[2px] border flex items-center justify-center shrink-0 ${
+                                          nonVeg ? 'border-[#C52031]' : 'border-[#047857]'
+                                        }`}
+                                        title={nonVeg ? 'Non-Veg' : 'Veg'}
+                                      >
+                                        <span className={`w-1.5 h-1.5 rounded-full ${nonVeg ? 'bg-[#C52031]' : 'bg-[#047857]'}`} />
+                                      </span>
+                                      <h5 className="font-heading text-[11px] sm:text-xs font-semibold text-[#1F2937] break-words leading-snug group-hover:text-[#C52031]" title={item.name}>
+                                        {item.name}
+                                      </h5>
+                                    </div>
+                                    <span className="text-[11px] sm:text-xs font-bold text-[#1F2937] shrink-0 tabular-nums">
+                                      ₹{item.sellingPrice}
+                                    </span>
+                                  </div>
 
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        if (punchTab === 'counter') handleAddToCounterCart(item, 1);
-                                        else handleAddToOnlineCart(item, 1);
-                                      }}
-                                      disabled={item.isAvailable === false}
-                                      className={`flex-1 py-1 rounded-lg text-[11px] font-black transition-all flex items-center justify-center gap-0.5 cursor-pointer active:scale-95 ${
-                                        item.isAvailable === false
-                                          ? 'bg-stone-200 text-stone-400 cursor-not-allowed'
-                                          : `${currentTheme.addBtn}`
-                                      }`}
-                                      title="Add 1 more"
-                                    >
-                                      <Plus className="w-3 h-3 stroke-[3]" />
-                                      <span>+1</span>
-                                    </button>
+                                  {/* Badges: Stock & In-Cart */}
+                                  <div className="flex items-center justify-between gap-1 mt-1.5 text-[9px]">
+                                    {item.isAvailable === false ? (
+                                      <span className="font-bold text-[#6B7280] bg-[#F3F4F6] px-1.5 py-0.5 rounded">
+                                        Disabled
+                                      </span>
+                                    ) : stockStatus.isOutOfStock ? (
+                                      <span 
+                                        className="font-semibold text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 truncate max-w-[95px]"
+                                        title="Negative stock allowed: Billing nahi rukegi, maal khareedne par auto-adjust hoga"
+                                      >
+                                        ⚠️ 0 left
+                                      </span>
+                                    ) : (
+                                      <span className="font-semibold text-[#047857] bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 truncate max-w-[75px]">
+                                        ✓ {stockStatus.maxPortions} left
+                                      </span>
+                                    )}
 
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        if (punchTab === 'counter') handleAddToCounterCart(item, 5);
-                                        else handleAddToOnlineCart(item, 5);
-                                      }}
-                                      disabled={item.isAvailable === false}
-                                      className="px-1.5 py-1 bg-[#EAE9DF] hover:bg-[#C6D3C0] text-[#293B35] border border-[#C6D3C0] rounded-lg text-[10px] font-bold cursor-pointer active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
-                                      title="Add 5"
-                                    >
-                                      +5
-                                    </button>
-                                  </>
-                                ) : (
-                                  <>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        if (punchTab === 'counter') handleAddToCounterCart(item, 1);
-                                        else handleAddToOnlineCart(item, 1);
-                                      }}
-                                      disabled={item.isAvailable === false}
-                                      className={`flex-1 py-1 rounded-lg text-[11px] font-extrabold transition-all flex items-center justify-center gap-1 cursor-pointer active:scale-95 ${
-                                        item.isAvailable === false
-                                          ? 'bg-stone-200 text-stone-400 cursor-not-allowed'
-                                          : `${currentTheme.addBtn}`
-                                      }`}
-                                    >
-                                      <Plus className="w-3 h-3 stroke-[3]" />
-                                      <span>+Add</span>
-                                    </button>
+                                    {inCartQty > 0 && (
+                                      <span className="font-bold px-1.5 py-0.5 rounded bg-[#C52031] text-white shrink-0">
+                                        {inCartQty}x
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
 
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        if (punchTab === 'counter') handleAddToCounterCart(item, 5);
-                                        else handleAddToOnlineCart(item, 5);
-                                      }}
-                                      disabled={item.isAvailable === false}
-                                      className="px-1.5 py-1 bg-[#EAE9DF] hover:bg-[#C6D3C0] text-[#293B35] border border-[#C6D3C0] rounded-lg text-[10px] font-bold cursor-pointer active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
-                                      title="Quick Add 5"
-                                    >
-                                      +5
-                                    </button>
-                                  </>
-                                )}
+                                {/* Quick Add Buttons: [-1] [+Add/+1] [+5] */}
+                                <div 
+                                  className="mt-2 pt-1.5 border-t border-[#E5E7EB]/80 flex items-center gap-1"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  {inCartQty > 0 ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          if (punchTab === 'counter') handleUpdateCounterCartQty(item.id, -1);
+                                          else handleUpdateOnlineCartQty(item.id, -1);
+                                        }}
+                                        className="w-6 py-1 bg-[#FDF5F6] hover:bg-[#FCE8EA] text-[#C52031] border border-[#F5C6CB] rounded text-[11px] font-bold transition-all cursor-pointer active:scale-95 flex items-center justify-center shrink-0"
+                                        title="Decrease Qty"
+                                      >
+                                        -1
+                                      </button>
+
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          if (punchTab === 'counter') handleAddToCounterCart(item, 1);
+                                          else handleAddToOnlineCart(item, 1);
+                                        }}
+                                        disabled={item.isAvailable === false}
+                                        className={`flex-1 py-1 rounded text-[11px] font-bold transition-all flex items-center justify-center gap-0.5 cursor-pointer active:scale-95 ${
+                                          item.isAvailable === false
+                                            ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                                            : 'bg-[#C52031] hover:bg-[#A91B2A] text-white shadow-2xs'
+                                        }`}
+                                        title="Add 1 more"
+                                      >
+                                        <Plus className="w-3 h-3 stroke-[3]" />
+                                        <span>+1</span>
+                                      </button>
+
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          if (punchTab === 'counter') handleAddToCounterCart(item, 5);
+                                          else handleAddToOnlineCart(item, 5);
+                                        }}
+                                        disabled={item.isAvailable === false}
+                                        className="px-1.5 py-1 bg-[#F5F6F8] hover:bg-[#E5E7EB] text-[#1F2937] border border-[#E5E7EB] rounded text-[10px] font-bold cursor-pointer active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+                                        title="Add 5"
+                                      >
+                                        +5
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          if (punchTab === 'counter') handleAddToCounterCart(item, 1);
+                                          else handleAddToOnlineCart(item, 1);
+                                        }}
+                                        disabled={item.isAvailable === false}
+                                        className={`flex-1 py-1 rounded text-[11px] font-bold transition-all flex items-center justify-center gap-1 cursor-pointer active:scale-95 ${
+                                          item.isAvailable === false
+                                            ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                                            : 'bg-[#C52031] hover:bg-[#A91B2A] text-white shadow-2xs'
+                                        }`}
+                                      >
+                                        <Plus className="w-3 h-3 stroke-[3]" />
+                                        <span>Add</span>
+                                      </button>
+
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          if (punchTab === 'counter') handleAddToCounterCart(item, 5);
+                                          else handleAddToOnlineCart(item, 5);
+                                        }}
+                                        disabled={item.isAvailable === false}
+                                        className="px-1.5 py-1 bg-[#F5F6F8] hover:bg-[#E5E7EB] text-[#1F2937] border border-[#E5E7EB] rounded text-[10px] font-bold cursor-pointer active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+                                        title="Quick Add 5"
+                                      >
+                                        +5
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
                               </div>
-                            </div>
-                          );
-                        })}
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
-              )}
+                    ))}
+                  </div>
+                )}
             </div>
 
           </div>
 
-          {/* RIGHT COLUMN: LIVE ORDER PAD & CART (Compact 3 cols) — 100% STICKY / PINNED */}
-          <div className="lg:col-span-3 xl:col-span-3 2xl:col-span-3 lg:row-span-2 p-2.5 sm:p-3 bg-[#F5F3ED] flex flex-col justify-between lg:sticky lg:top-20 lg:self-start h-auto lg:h-[calc(100vh-5.5rem)] rounded-2xl border border-[#EAE9DF] shadow-2xs overflow-hidden">
+          {/* RIGHT COLUMN: LIVE ORDER PAD & BILLING STATION (Compact 3 cols) — 100% STICKY / PINNED */}
+          <div className="lg:col-span-3 xl:col-span-3 2xl:col-span-3 lg:row-span-2 p-2.5 sm:p-3 bg-white flex flex-col justify-between lg:sticky lg:top-20 lg:self-start h-auto lg:h-[calc(100vh-5.5rem)] rounded-xl border border-[#E5E7EB] shadow-xs overflow-hidden">
             
-            {/* 🛵 Quick Channel Switcher (Counter vs Swiggy vs Zomato) — Nature Palette */}
-            <div className="grid grid-cols-3 gap-1 p-1 bg-[#EAE9DF] rounded-xl mb-2 shrink-0">
+            {/* 🛵 Underlined Order Channel Tabs (Counter vs Swiggy vs Zomato) */}
+            <div className="grid grid-cols-3 border-b border-[#E5E7EB] -mx-2.5 sm:-mx-3 -mt-2.5 sm:-mt-3 mb-2 shrink-0 bg-[#F5F6F8]/60">
               <button
                 type="button"
                 onClick={() => setPunchTab('counter')}
-                className={`py-1.5 px-1 rounded-lg text-[11px] font-bold transition-all flex items-center justify-center gap-1 cursor-pointer ${
+                className={`py-2 px-1 text-[11px] transition-all flex items-center justify-center gap-1 cursor-pointer border-b-2 ${
                   punchTab === 'counter'
-                    ? 'bg-[#293B35] text-[#F5F3ED] shadow-xs font-black'
-                    : 'text-[#849681] hover:text-[#293B35] hover:bg-[#F5F3ED]'
+                    ? 'border-[#C52031] text-[#C52031] bg-[#FDF5F6] font-bold'
+                    : 'border-transparent text-[#6B7280] hover:text-[#1F2937] hover:bg-white/60 font-medium'
                 }`}
               >
-                <Banknote className="w-3 h-3" />
+                <Banknote className="w-3.5 h-3.5" />
                 <span>Counter</span>
               </button>
               <button
@@ -1514,13 +1537,13 @@ export default function SalesTracker({
                   setOnlineTokenNum(info.nextNum);
                   setOnlineToken(info.tokenStr);
                 }}
-                className={`py-1.5 px-1 rounded-lg text-[11px] font-bold transition-all flex items-center justify-center gap-1 cursor-pointer ${
+                className={`py-2 px-1 text-[11px] transition-all flex items-center justify-center gap-1 cursor-pointer border-b-2 ${
                   punchTab === 'online' && onlinePlatform === 'Swiggy'
-                    ? 'bg-[#293B35] text-[#F5F3ED] shadow-xs font-black'
-                    : 'text-[#849681] hover:text-[#293B35] hover:bg-[#F5F3ED]'
+                    ? 'border-[#C52031] text-[#C52031] bg-[#FDF5F6] font-bold'
+                    : 'border-transparent text-[#6B7280] hover:text-[#1F2937] hover:bg-white/60 font-medium'
                 }`}
               >
-                <Bike className="w-3 h-3" />
+                <Bike className="w-3.5 h-3.5" />
                 <span>Swiggy</span>
               </button>
               <button
@@ -1532,64 +1555,56 @@ export default function SalesTracker({
                   setOnlineTokenNum(info.nextNum);
                   setOnlineToken(info.tokenStr);
                 }}
-                className={`py-1.5 px-1 rounded-lg text-[11px] font-bold transition-all flex items-center justify-center gap-1 cursor-pointer ${
+                className={`py-2 px-1 text-[11px] transition-all flex items-center justify-center gap-1 cursor-pointer border-b-2 ${
                   punchTab === 'online' && onlinePlatform === 'Zomato'
-                    ? 'bg-[#293B35] text-[#F5F3ED] shadow-xs font-black'
-                    : 'text-[#849681] hover:text-[#293B35] hover:bg-[#F5F3ED]'
+                    ? 'border-[#C52031] text-[#C52031] bg-[#FDF5F6] font-bold'
+                    : 'border-transparent text-[#6B7280] hover:text-[#1F2937] hover:bg-white/60 font-medium'
                 }`}
               >
-                <Bike className="w-3 h-3" />
+                <Bike className="w-3.5 h-3.5" />
                 <span>Zomato</span>
               </button>
             </div>
 
             {punchTab === 'counter' ? (
               /* ========================================================== */
-              /* 💵 COUNTER ORDER PAD (CASH & UPI)                         */
+              /* 💵 COUNTER ORDER PAD (CASH, UPI & KHATA)                  */
               /* ========================================================== */
               <div className="flex-1 min-h-0 flex flex-col justify-between overflow-hidden">
                 {/* ✏️ Active Order Editing Banner */}
                 {editingOrderInfo && (
-                  <div className="bg-amber-100 border border-amber-300 text-amber-950 px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-1.5 text-xs font-bold shrink-0 mb-1.5 shadow-2xs">
+                  <div className="bg-[#FDF5F6] border border-[#F5C6CB] text-[#1F2937] px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-1.5 text-xs font-bold shrink-0 mb-1.5">
                     <div className="flex items-center gap-1.5 truncate">
-                      <span className="text-amber-700 animate-pulse">✏️</span>
+                      <span className="text-[#C52031] animate-pulse">✏️</span>
                       <span className="text-[11px] truncate">
-                        Editing Token: <strong className="text-amber-900 font-black">{editingOrderInfo.token}</strong>
+                        Editing: <strong className="text-[#C52031] font-extrabold">{editingOrderInfo.token}</strong>
                       </span>
                     </div>
                     <button
                       type="button"
                       onClick={handleCancelEditOrder}
-                      className="text-stone-700 hover:text-stone-900 bg-white/90 hover:bg-white px-2 py-0.5 rounded-lg border border-amber-300 text-[10px] font-black cursor-pointer shadow-2xs shrink-0"
+                      className="text-[#1F2937] hover:text-[#C52031] bg-white px-2 py-0.5 rounded border border-[#E5E7EB] text-[10px] font-bold cursor-pointer shrink-0"
                     >
                       Cancel
                     </button>
                   </div>
                 )}
 
-                {/* 1. Header & Payment Controls (Shrink-0) */}
-                <div className="shrink-0 space-y-1.5 pb-2 border-b border-stone-100">
-                  {/* Cart Header */}
-                  <div className="flex items-center justify-between pb-1">
-                    <div className="flex items-center gap-2">
-                      <div className={`w-7 h-7 rounded-lg ${currentTheme.padIcon} flex items-center justify-center font-bold shadow-xs`}>
-                        <Receipt className="w-3.5 h-3.5" />
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-1.5">
-                          <h4 className="text-xs font-black text-stone-900">Current Order Pad</h4>
-                          <span className={`text-[11px] font-black ${currentTheme.padBadge} px-1.5 py-0.2 rounded border`}>
-                            #{counterToken}
-                          </span>
-                        </div>
-                      </div>
+                {/* 1. Bill Context Header & Token/Notes (Shrink-0) */}
+                <div className="shrink-0 space-y-1.5 pb-2 border-b border-[#E5E7EB]">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-heading text-xs font-bold text-[#1F2937]">Bill for</span>
+                      <span className="text-[11px] font-bold bg-[#FDF5F6] text-[#C52031] border border-[#F5C6CB] px-1.5 py-0.2 rounded">
+                        #{counterToken}
+                      </span>
                     </div>
 
                     {counterTotalUnits > 0 && (
                       <button
                         type="button"
                         onClick={handleClearCounterCart}
-                        className="text-[11px] text-rose-600 hover:text-rose-800 font-bold flex items-center gap-1 cursor-pointer"
+                        className="text-[11px] text-[#C52031] hover:text-[#A91B2A] font-bold flex items-center gap-1 cursor-pointer"
                         title="Clear all items in cart"
                       >
                         <Trash2 className="w-3 h-3" />
@@ -1598,172 +1613,138 @@ export default function SalesTracker({
                     )}
                   </div>
 
-                  {/* 💳 Payment Mode + Token + Notes — Inline Controls */}
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-1">
+                  {/* Token + Table / Notes */}
+                  <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1 bg-[#F5F6F8] border border-[#E5E7EB] px-1.5 py-0.5 rounded-md flex-1">
+                      <span className="text-[9px] font-bold text-[#6B7280] uppercase">Token:</span>
+                      <input
+                        type="text"
+                        value={counterToken}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setCounterToken(val);
+                          const parsed = extractTokenNumber(val);
+                          if (parsed) {
+                            setCounterTokenNum(parsed);
+                            try { localStorage.setItem(`cafe_counter_token_month_${getTokenMonthKey(saleDate)}`, String(parsed)); } catch (err) {}
+                          }
+                        }}
+                        className="w-14 text-xs font-bold text-[#1F2937] bg-transparent focus:outline-none uppercase"
+                        placeholder="C-101"
+                      />
                       <button
                         type="button"
-                        onClick={() => setCounterPaymentMode('Cash')}
-                        className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                          counterPaymentMode === 'Cash'
-                            ? 'bg-[#293B35] text-[#F5F3ED] shadow-xs font-black'
-                            : 'bg-white text-[#849681] hover:bg-[#EAE9DF]/50 hover:text-[#293B35] border border-[#EAE9DF]'
-                        }`}
+                        onClick={() => {
+                          const next = counterTokenNum + 1;
+                          setCounterTokenNum(next);
+                          setCounterToken(`C-${next}`);
+                          try { localStorage.setItem(`cafe_counter_token_month_${getTokenMonthKey(saleDate)}`, String(next)); } catch (err) {}
+                        }}
+                        className="text-[9px] font-bold bg-white hover:bg-[#FDF5F6] hover:text-[#C52031] text-[#1F2937] border border-[#E5E7EB] px-1 py-0.2 rounded cursor-pointer"
+                        title="Next Token"
                       >
-                        <Banknote className="w-3 h-3" />
-                        <span>Cash</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCounterPaymentMode('Online')}
-                        className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                          counterPaymentMode === 'Online'
-                            ? 'bg-[#293B35] text-[#F5F3ED] shadow-xs font-black'
-                            : 'bg-white text-[#849681] hover:bg-[#EAE9DF]/50 hover:text-[#293B35] border border-[#EAE9DF]'
-                        }`}
-                      >
-                        <Smartphone className="w-3 h-3" />
-                        <span>UPI</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCounterPaymentMode('Khata')}
-                        className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                          counterPaymentMode === 'Khata'
-                            ? 'bg-[#293B35] text-[#F5F3ED] shadow-xs font-black'
-                            : 'bg-white text-[#849681] hover:bg-[#EAE9DF]/50 hover:text-[#293B35] border border-[#EAE9DF]'
-                        }`}
-                      >
-                        <BookOpen className="w-3 h-3" />
-                        <span>Khata</span>
+                        +1
                       </button>
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      <div className="flex items-center gap-1 bg-white border border-stone-200 px-1.5 py-0.5 rounded-lg shadow-2xs flex-1">
-                        <span className="text-[9px] font-extrabold text-stone-400 uppercase">Token:</span>
-                        <input
-                          type="text"
-                          value={counterToken}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setCounterToken(val);
-                            const parsed = extractTokenNumber(val);
-                            if (parsed) {
-                              setCounterTokenNum(parsed);
-                              try { localStorage.setItem(`cafe_counter_token_${saleDate}`, String(parsed)); } catch (err) {}
-                            }
-                          }}
-                          className="w-14 text-xs font-black text-stone-900 focus:outline-none uppercase"
-                          placeholder="C-101"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const next = counterTokenNum + 1;
-                            setCounterTokenNum(next);
-                            setCounterToken(`C-${next}`);
-                            try { localStorage.setItem(`cafe_counter_token_${saleDate}`, String(next)); } catch (err) {}
-                          }}
-                          className="text-[9px] font-extrabold bg-stone-100 hover:bg-stone-200 text-stone-700 px-1 py-0.2 rounded cursor-pointer"
-                          title="Next Token"
-                        >
-                          +1
-                        </button>
+                    <input
+                      type="text"
+                      placeholder="Table / Note..."
+                      value={counterNotes}
+                      onChange={(e) => setCounterNotes(e.target.value)}
+                      className="flex-1 px-2 py-1 bg-[#F5F6F8] border border-[#E5E7EB] rounded-md text-[11px] text-[#1F2937] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#C52031]/30 focus:border-[#C52031]"
+                    />
+                  </div>
+
+                  {/* Customer Khata Info */}
+                  {counterPaymentMode === 'Khata' && (
+                    <div className="flex flex-wrap items-center gap-1.5 bg-amber-50 border border-amber-200 p-1.5 rounded-md animate-in fade-in">
+                      <div className="flex items-center gap-1 text-[11px] font-bold text-amber-900 shrink-0">
+                        <BookOpen className="w-3 h-3 text-amber-700" />
+                        <span>Customer:</span>
                       </div>
                       <input
                         type="text"
-                        placeholder="Table / Notes..."
-                        value={counterNotes}
-                        onChange={(e) => setCounterNotes(e.target.value)}
-                        className="flex-1 px-2 py-1 bg-white border border-stone-200 rounded-lg text-[11px] focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                        list="khata-customer-names-list"
+                        value={khataCustomerName}
+                        onChange={(e) => {
+                          setKhataCustomerName(e.target.value);
+                          const found = khataLedger.find(k => k.customerName && k.customerName.toLowerCase() === e.target.value.toLowerCase());
+                          if (found && found.customerPhone) setKhataCustomerPhone(found.customerPhone);
+                        }}
+                        placeholder="Name *"
+                        className="flex-1 min-w-[80px] px-2 py-0.5 bg-white border border-amber-300 rounded text-[11px] font-bold text-[#1F2937] focus:outline-none"
+                        required
+                      />
+                      <datalist id="khata-customer-names-list">
+                        {Array.from(new Set(khataLedger.map(k => k.customerName).filter(Boolean))).map((name, i) => (
+                          <option key={i} value={name} />
+                        ))}
+                      </datalist>
+                      <input
+                        type="tel"
+                        value={khataCustomerPhone}
+                        onChange={(e) => setKhataCustomerPhone(e.target.value)}
+                        placeholder="Mobile"
+                        className="w-24 px-2 py-0.5 bg-white border border-amber-300 rounded text-[11px] font-mono font-bold text-[#1F2937] focus:outline-none"
                       />
                     </div>
-                    {/* Customer Khata Info */}
-                    {counterPaymentMode === 'Khata' && (
-                      <div className="flex flex-wrap items-center gap-1.5 bg-amber-50 border border-amber-200 p-1.5 rounded-lg animate-in fade-in">
-                        <div className="flex items-center gap-1 text-[11px] font-bold text-amber-900 shrink-0">
-                          <BookOpen className="w-3 h-3 text-amber-700" />
-                          <span>Customer:</span>
-                        </div>
-                        <input
-                          type="text"
-                          list="khata-customer-names-list"
-                          value={khataCustomerName}
-                          onChange={(e) => {
-                            setKhataCustomerName(e.target.value);
-                            const found = khataLedger.find(k => k.customerName && k.customerName.toLowerCase() === e.target.value.toLowerCase());
-                            if (found && found.customerPhone) setKhataCustomerPhone(found.customerPhone);
-                          }}
-                          placeholder="Name *"
-                          className="flex-1 min-w-[80px] px-2 py-0.5 bg-white border border-amber-300 rounded-lg text-[11px] font-bold text-stone-900 focus:outline-none focus:ring-1 focus:ring-amber-500"
-                          required
-                        />
-                        <datalist id="khata-customer-names-list">
-                          {Array.from(new Set(khataLedger.map(k => k.customerName).filter(Boolean))).map((name, i) => (
-                            <option key={i} value={name} />
-                          ))}
-                        </datalist>
-                        <input
-                          type="tel"
-                          value={khataCustomerPhone}
-                          onChange={(e) => setKhataCustomerPhone(e.target.value)}
-                          placeholder="Mobile"
-                          className="w-24 px-2 py-0.5 bg-white border border-amber-300 rounded-lg text-[11px] font-mono font-bold text-stone-900 focus:outline-none focus:ring-1 focus:ring-amber-500"
-                        />
-                      </div>
-                    )}
-                  </div>
+                  )}
                 </div>
 
-                {/* 2. Cart Items List (Flex-1 with auto-scroll) */}
-                <div className="flex-1 min-h-[90px] overflow-y-auto pr-1 my-1">
+                {/* 2. Cart Items List (Flex-1 with auto-scroll so buttons stay pinned) */}
+                <div className="flex-1 min-h-[90px] overflow-y-auto pr-1 my-1.5">
                   {counterTotalUnits === 0 ? (
-                    <div className="py-4 px-3 text-center text-stone-400 bg-white rounded-xl border border-dashed border-stone-300">
-                      <p className="text-xs font-bold text-stone-600 flex items-center justify-center gap-1.5">
-                        <ShoppingBag className={`w-4 h-4 opacity-50 ${currentTheme.emptyIconText}`} />
-                        <span>Cart Khali Hai — Tap menu items</span>
+                    <div className="py-5 px-3 text-center text-[#6B7280] bg-[#F5F6F8] rounded-lg border border-dashed border-[#E5E7EB]">
+                      <p className="text-xs font-semibold text-[#1F2937] flex items-center justify-center gap-1.5">
+                        <ShoppingBag className="w-4 h-4 text-[#C52031]/70" />
+                        <span>No items added</span>
                       </p>
-                      <p className="text-[10px] text-stone-400 mt-0.5">
-                        Ek customer ke multiple items ek token me punch karein
+                      <p className="text-[10px] text-[#6B7280] mt-0.5">
+                        Left menu se items tap karke bill banayein
                       </p>
                     </div>
                   ) : (
-                    <div className="space-y-1.5">
+                    <div className="divide-y divide-[#E5E7EB]">
                       {Object.values(counterCart).map((entry) => (
                         <div 
                           key={entry.item.id}
-                          className="bg-white p-2 rounded-lg border border-stone-200 flex items-center justify-between gap-2 shadow-2xs"
+                          className="py-2 flex items-center justify-between gap-2"
                         >
                           <div className="min-w-0 flex-1">
-                            <h6 className="text-xs font-bold text-stone-900 break-words leading-snug">{entry.item.name}</h6>
-                            <div className="text-[11px] text-stone-500 font-semibold">
-                              ₹{entry.price} × {entry.qty} = <span className={`font-bold ${currentTheme.totalText}`}>₹{entry.price * entry.qty}</span>
-                            </div>
+                            <h6 className="text-xs font-semibold text-[#1F2937] break-words leading-snug">{entry.item.name}</h6>
+                            <span className="text-[10px] text-[#6B7280]">₹{entry.price} / unit</span>
                           </div>
 
-                          {/* Quantity Controls */}
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => handleUpdateCounterCartQty(entry.item.id, -1)}
-                              className="w-5 h-5 rounded bg-stone-100 hover:bg-stone-200 text-stone-700 flex items-center justify-center font-bold text-xs cursor-pointer"
-                            >
-                              -
-                            </button>
-                            <span className="w-5 text-center text-xs font-black text-stone-900">
-                              {entry.qty}
+                          {/* Bordered Inline Quantity Stepper + Line Total */}
+                          <div className="flex items-center gap-2 shrink-0">
+                            <div className="inline-flex items-center border border-[#E5E7EB] rounded bg-[#F5F6F8] overflow-hidden">
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateCounterCartQty(entry.item.id, -1)}
+                                className="w-5 h-5 hover:bg-[#E5E7EB] text-[#1F2937] flex items-center justify-center font-bold text-xs cursor-pointer"
+                              >
+                                -
+                              </button>
+                              <span className="w-6 text-center text-[11px] font-bold text-[#1F2937] bg-white h-5 flex items-center justify-center border-x border-[#E5E7EB] tabular-nums">
+                                {entry.qty}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateCounterCartQty(entry.item.id, 1)}
+                                className="w-5 h-5 hover:bg-[#FDF5F6] text-[#C52031] flex items-center justify-center font-bold text-xs cursor-pointer"
+                              >
+                                +
+                              </button>
+                            </div>
+
+                            <span className="w-12 text-right text-xs font-bold text-[#1F2937] tabular-nums">
+                              ₹{entry.price * entry.qty}
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => handleUpdateCounterCartQty(entry.item.id, 1)}
-                              className={`w-5 h-5 rounded ${currentTheme.padQtyBtn} flex items-center justify-center font-bold text-xs cursor-pointer`}
-                            >
-                              +
-                            </button>
+
                             <button
                               type="button"
                               onClick={() => handleUpdateCounterCartQty(entry.item.id, -entry.qty)}
-                              className="p-0.5 text-stone-300 hover:text-rose-600 rounded transition-colors ml-0.5 cursor-pointer"
+                              className="p-0.5 text-gray-300 hover:text-[#C52031] rounded transition-colors cursor-pointer"
                               title="Remove item"
                             >
                               <Trash2 className="w-3 h-3" />
@@ -1775,14 +1756,14 @@ export default function SalesTracker({
                   )}
                 </div>
 
-                {/* 3. Counter Financials & Punch Button (Shrink-0, ALWAYS PINNED AT BOTTOM) */}
-                <div className="shrink-0 space-y-1.5 pt-1.5 border-t border-stone-200 bg-stone-50/90">
+                {/* 3. Financials, Payment Radio Strip & Dual Action Bar (Shrink-0, PINNED) */}
+                <div className="shrink-0 space-y-1.5 pt-2 border-t border-[#E5E7EB] bg-white">
                   {/* Optional Counter Discount */}
                   {counterTotalUnits > 0 && (
-                    <div className="flex items-center justify-between text-xs bg-white px-2 py-1 rounded-lg border border-stone-200">
-                      <span className="font-bold text-stone-600 flex items-center gap-1 text-[11px]">
-                        <Tag className="w-3 h-3 text-amber-600" />
-                        <span>Discount / Offer (₹):</span>
+                    <div className="flex items-center justify-between text-xs bg-[#F5F6F8] px-2 py-1 rounded-md border border-[#E5E7EB]">
+                      <span className="font-semibold text-[#6B7280] flex items-center gap-1 text-[11px]">
+                        <Tag className="w-3 h-3 text-[#C52031]" />
+                        <span>Discount (₹):</span>
                       </span>
                       <input
                         type="number"
@@ -1790,65 +1771,60 @@ export default function SalesTracker({
                         value={counterDiscount || ''}
                         onChange={(e) => setCounterDiscount(Math.max(0, Number(e.target.value) || 0))}
                         placeholder="0"
-                        className="w-16 px-1.5 py-0.5 text-right font-bold text-rose-600 border border-stone-200 rounded text-xs focus:outline-none"
+                        className="w-16 px-1.5 py-0.5 text-right font-bold text-[#C52031] bg-white border border-[#E5E7EB] rounded text-xs focus:outline-none focus:border-[#C52031]"
                       />
                     </div>
                   )}
 
                   {/* Bill Summary */}
-                  <div className="bg-white p-2 rounded-xl border border-stone-200 space-y-0.5 shadow-2xs">
-                    <div className="flex items-center justify-between text-[11px] text-stone-600">
-                      <span>Total Items:</span>
-                      <span className="font-bold text-stone-800">{counterTotalUnits} units</span>
-                    </div>
-
-                    <div className="flex items-center justify-between text-[11px] text-stone-600">
-                      <span>Subtotal:</span>
-                      <span className="font-bold text-stone-800">₹{counterSubtotal}</span>
+                  <div className="bg-[#F5F6F8]/70 px-2.5 py-2 rounded-lg border border-[#E5E7EB] space-y-0.5">
+                    <div className="flex items-center justify-between text-[11px] text-[#6B7280]">
+                      <span>Items ({counterTotalUnits}):</span>
+                      <span className="font-semibold text-[#1F2937] tabular-nums">₹{counterSubtotal}</span>
                     </div>
 
                     {counterDiscount > 0 && (
-                      <div className="flex items-center justify-between text-[11px] text-rose-600 font-bold">
+                      <div className="flex items-center justify-between text-[11px] text-[#047857] font-semibold">
                         <span>Discount:</span>
-                        <span>-₹{counterDiscount}</span>
+                        <span className="tabular-nums">-₹{counterDiscount}</span>
                       </div>
                     )}
 
-                    <div className="border-t border-stone-100 pt-1 flex items-center justify-between">
-                      <span className="text-xs font-black text-stone-800 uppercase tracking-wider">
-                        Total Bill:
+                    <div className="border-t border-[#E5E7EB] pt-1 mt-0.5 flex items-center justify-between">
+                      <span className="font-heading text-xs font-bold text-[#1F2937]">
+                        Total Payable:
                       </span>
-                      <span className={`text-base font-black ${currentTheme.totalText}`}>
+                      <span className="font-heading text-base font-extrabold text-[#C52031] tabular-nums">
                         ₹{counterFinalBill}
                       </span>
                     </div>
 
                     {/* 💵 Cash Tendered & Change Return Helper */}
                     {counterPaymentMode === 'Cash' && counterTotalUnits > 0 && (
-                      <div className="mt-1 pt-1 border-t border-stone-100 bg-emerald-50/70 -mx-2 -mb-2 p-1.5 rounded-b-xl space-y-0.5 text-xs">
+                      <div className="mt-1 pt-1 border-t border-[#E5E7EB] space-y-0.5 text-xs">
                         <div className="flex items-center justify-between">
-                          <span className="font-bold text-emerald-900 text-[10px]">
-                            💵 Cash Received:
+                          <span className="font-semibold text-[#6B7280] text-[10px]">
+                            Cash Received:
                           </span>
                           <div className="flex items-center gap-1">
-                            <span className="text-emerald-700 font-bold text-xs">₹</span>
+                            <span className="text-[#6B7280] font-bold text-xs">₹</span>
                             <input
                               type="number"
                               min="0"
                               placeholder={String(counterFinalBill)}
                               value={cashTendered}
                               onChange={(e) => setCashTendered(e.target.value)}
-                              className="w-16 px-1.5 py-0.2 text-right font-black text-emerald-950 bg-white border border-emerald-300 rounded text-xs focus:outline-none"
+                              className="w-16 px-1.5 py-0.2 text-right font-bold text-[#1F2937] bg-white border border-[#E5E7EB] rounded text-xs focus:outline-none focus:border-[#C52031]"
                             />
                           </div>
                         </div>
 
                         {Number(cashTendered) > 0 && (
-                          <div className="flex items-center justify-between pt-0.5 border-t border-emerald-200/60 font-bold text-[10px]">
-                            <span className={Number(cashTendered) >= counterFinalBill ? 'text-emerald-800' : 'text-rose-700'}>
-                              {Number(cashTendered) >= counterFinalBill ? '🤝 Change Return:' : '⚠️ Short Cash:'}
+                          <div className="flex items-center justify-between pt-0.5 font-bold text-[10px]">
+                            <span className={Number(cashTendered) >= counterFinalBill ? 'text-[#047857]' : 'text-[#C52031]'}>
+                              {Number(cashTendered) >= counterFinalBill ? 'Change Return:' : 'Short Cash:'}
                             </span>
-                            <span className={`text-xs font-black ${Number(cashTendered) >= counterFinalBill ? 'text-emerald-700' : 'text-rose-600'}`}>
+                            <span className={`text-xs font-extrabold tabular-nums ${Number(cashTendered) >= counterFinalBill ? 'text-[#047857]' : 'text-[#C52031]'}`}>
                               ₹{Math.abs(Number(cashTendered) - counterFinalBill)}
                             </span>
                           </div>
@@ -1857,30 +1833,62 @@ export default function SalesTracker({
                     )}
                   </div>
 
-                  {/* Punch Buttons */}
-                  <div className="space-y-1">
+                  {/* 💳 Payment Mode Radio Strip (#F5F6F8) */}
+                  <div className="grid grid-cols-3 gap-1 bg-[#F5F6F8] p-1 rounded-lg border border-[#E5E7EB]">
+                    {[
+                      { id: 'Cash', label: 'Cash', icon: Banknote },
+                      { id: 'Online', label: 'UPI', icon: Smartphone },
+                      { id: 'Khata', label: 'Khata', icon: BookOpen }
+                    ].map((pm) => {
+                      const active = counterPaymentMode === pm.id;
+                      const Icon = pm.icon;
+                      return (
+                        <button
+                          key={pm.id}
+                          type="button"
+                          onClick={() => setCounterPaymentMode(pm.id)}
+                          className={`flex items-center justify-center gap-1 py-1 px-1.5 rounded text-[11px] transition-all cursor-pointer ${
+                            active
+                              ? 'bg-white text-[#C52031] font-bold border border-[#F5C6CB] shadow-2xs'
+                              : 'text-[#6B7280] hover:text-[#1F2937] font-medium'
+                          }`}
+                        >
+                          <span className={`w-2.5 h-2.5 rounded-full border flex items-center justify-center shrink-0 ${
+                            active ? 'border-[#C52031]' : 'border-[#6B7280]/50'
+                          }`}>
+                            {active && <span className="w-1.5 h-1.5 rounded-full bg-[#C52031]" />}
+                          </span>
+                          <Icon className="w-3 h-3" />
+                          <span>{pm.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Dual-Button Action Bar (Side-by-Side Split: Dark Slate Save/Active + Crimson Print/Bill) */}
+                  <div className="grid grid-cols-2 gap-1.5">
                     {editingOrderInfo ? (
                       <>
                         <button
                           type="button"
                           onClick={() => handlePunchCounterOrder(false)}
                           disabled={counterTotalUnits === 0}
-                          className="w-full py-2 px-3 bg-[#293B35] hover:bg-[#1e2e29] text-white rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 shadow-sm shadow-[#293B35]/25 active:scale-98 cursor-pointer disabled:opacity-40"
+                          className="py-2 px-2 bg-[#1D2530] hover:bg-[#141D26] text-white rounded-md text-[11px] font-bold transition-all flex items-center justify-center gap-1 shadow-2xs active:scale-98 cursor-pointer disabled:opacity-40"
                           title="Save changes to active running order under same token"
                         >
-                          <CheckCircle2 className="w-3.5 h-3.5 text-[#C6D3C0]" />
-                          <span>💾 Update Active Order ({editingOrderInfo.token})</span>
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                          <span className="truncate">Update ({editingOrderInfo.token})</span>
                         </button>
 
                         <button
                           type="button"
                           onClick={() => handlePunchCounterOrder(true)}
                           disabled={counterTotalUnits === 0}
-                          className="w-full py-1.5 px-3 bg-[#849681] hover:bg-[#748671] text-white rounded-lg text-xs font-black transition-all flex items-center justify-center gap-1.5 shadow-xs active:scale-98 cursor-pointer disabled:opacity-40"
+                          className="py-2 px-2 bg-[#C52031] hover:bg-[#A91B2A] text-white rounded-md text-[11px] font-bold transition-all flex items-center justify-center gap-1 shadow-2xs active:scale-98 cursor-pointer disabled:opacity-40"
                           title="Save changes, complete order and print thermal bill"
                         >
-                          <Printer className="w-3.5 h-3.5 text-[#EAE9DF]" />
-                          <span>🖨️ Complete & Print Bill (₹{counterFinalBill})</span>
+                          <Printer className="w-3.5 h-3.5 text-white shrink-0" />
+                          <span className="truncate">Bill & Print</span>
                         </button>
                       </>
                     ) : (
@@ -1889,26 +1897,30 @@ export default function SalesTracker({
                           type="button"
                           onClick={() => handlePunchCounterOrder(false)}
                           disabled={counterTotalUnits === 0}
-                          className={`w-full py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                          className={`py-2 px-2 rounded-md text-[11px] font-bold transition-all flex items-center justify-center gap-1 cursor-pointer ${
                             counterTotalUnits === 0
-                              ? 'bg-stone-200 text-stone-400 border border-stone-300 cursor-not-allowed'
-                              : 'bg-[#293B35] hover:bg-[#1e2e29] text-white shadow-sm shadow-[#293B35]/25 active:scale-98'
+                              ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                              : 'bg-[#1D2530] hover:bg-[#141D26] text-white shadow-2xs active:scale-98'
                           }`}
-                          title="Punch to Active Orders list (Customer sitting or running order)"
+                          title="Punch to Active Orders list (Running Order / KOT)"
                         >
-                          <Zap className="w-3.5 h-3.5 fill-current text-[#C6D3C0]" />
-                          <span>Punch to Active Orders (₹{counterFinalBill})</span>
+                          <Zap className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                          <span className="truncate">Save Active</span>
                         </button>
 
                         <button
                           type="button"
                           onClick={() => handlePunchCounterOrder(true)}
                           disabled={counterTotalUnits === 0}
-                          className="w-full py-1.5 px-3 bg-[#849681] hover:bg-[#748671] text-white rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-xs active:scale-98 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                          className={`py-2 px-2 rounded-md text-[11px] font-bold transition-all flex items-center justify-center gap-1 cursor-pointer ${
+                            counterTotalUnits === 0
+                              ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                              : 'bg-[#C52031] hover:bg-[#A91B2A] text-white shadow-2xs active:scale-98'
+                          }`}
                           title="Punch Order aur Thermal Printer par Bill Print Karein (Complete & Close)"
                         >
-                          <Printer className="w-3 h-3 text-[#EAE9DF]" />
-                          <span>Punch & Print Bill (Complete)</span>
+                          <Printer className="w-3.5 h-3.5 text-white shrink-0" />
+                          <span className="truncate">Bill & Print</span>
                         </button>
                       </>
                     )}
@@ -1921,27 +1933,20 @@ export default function SalesTracker({
               /* ========================================================== */
               <div className="flex-1 min-h-0 flex flex-col justify-between overflow-hidden">
                 {/* 1. Header & Platform Controls (Shrink-0) */}
-                <div className="shrink-0 space-y-1.5 pb-2 border-b border-stone-100">
-                  <div className="flex items-center justify-between pb-1">
-                    <div className="flex items-center gap-2">
-                      <div className={`w-7 h-7 rounded-lg text-white flex items-center justify-center font-bold ${currentTheme.padIcon} shadow-xs`}>
-                        <Bike className="w-3.5 h-3.5" />
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-1.5">
-                          <h4 className="text-xs font-black text-stone-900">{onlinePlatform} Order Pad</h4>
-                          <span className={`text-[11px] font-black ${currentTheme.padBadge} px-1.5 py-0.2 rounded border`}>
-                            #{onlineToken}
-                          </span>
-                        </div>
-                      </div>
+                <div className="shrink-0 space-y-1.5 pb-2 border-b border-[#E5E7EB]">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-heading text-xs font-bold text-[#1F2937]">{onlinePlatform} Order</span>
+                      <span className="text-[11px] font-bold bg-[#FDF5F6] text-[#C52031] border border-[#F5C6CB] px-1.5 py-0.2 rounded">
+                        #{onlineToken}
+                      </span>
                     </div>
 
                     {onlineTotalUnits > 0 && (
                       <button
                         type="button"
                         onClick={handleClearOnlineCart}
-                        className="text-[11px] text-rose-600 hover:text-rose-800 font-bold flex items-center gap-1 cursor-pointer"
+                        className="text-[11px] text-[#C52031] hover:text-[#A91B2A] font-bold flex items-center gap-1 cursor-pointer"
                         title="Clear all items in cart"
                       >
                         <Trash2 className="w-3 h-3" />
@@ -1952,8 +1957,8 @@ export default function SalesTracker({
 
                   {/* ID + Rider notes */}
                   <div className="flex items-center gap-1.5">
-                    <div className="flex items-center gap-1 bg-white border border-stone-200 px-1.5 py-0.5 rounded-lg shadow-2xs">
-                      <span className="text-[9px] font-extrabold text-stone-400 uppercase">ID:</span>
+                    <div className="flex items-center gap-1 bg-[#F5F6F8] border border-[#E5E7EB] px-1.5 py-0.5 rounded-md">
+                      <span className="text-[9px] font-bold text-[#6B7280] uppercase">ID:</span>
                       <input
                         type="text"
                         value={onlineToken}
@@ -1963,21 +1968,22 @@ export default function SalesTracker({
                           const parsed = extractTokenNumber(val);
                           if (parsed) {
                             setOnlineTokenNum(parsed);
-                            try { localStorage.setItem(`cafe_online_token_${onlinePlatform}_${saleDate}`, String(parsed)); } catch (err) {}
+                            try { localStorage.setItem(`cafe_online_token_month_${onlinePlatform}_${getTokenMonthKey(saleDate)}`, String(parsed)); } catch (err) {}
                           }
                         }}
-                        className="w-16 text-xs font-black text-stone-900 focus:outline-none uppercase"
+                        className="w-16 text-xs font-bold text-[#1F2937] bg-transparent focus:outline-none uppercase"
                         placeholder="5894"
                       />
                       <button
                         type="button"
                         onClick={() => {
                           const next = onlineTokenNum + 1;
+                          const prefix = onlinePlatform === 'Swiggy' ? 'SWG' : 'ZOM';
                           setOnlineTokenNum(next);
-                          setOnlineToken(String(next));
-                          try { localStorage.setItem(`cafe_online_token_${onlinePlatform}_${saleDate}`, String(next)); } catch (err) {}
+                          setOnlineToken(`${prefix}-${next}`);
+                          try { localStorage.setItem(`cafe_online_token_month_${onlinePlatform}_${getTokenMonthKey(saleDate)}`, String(next)); } catch (err) {}
                         }}
-                        className="text-[9px] font-extrabold bg-stone-100 hover:bg-stone-200 text-stone-700 px-1 py-0.2 rounded cursor-pointer"
+                        className="text-[9px] font-bold bg-white hover:bg-[#FDF5F6] hover:text-[#C52031] text-[#1F2937] border border-[#E5E7EB] px-1 py-0.2 rounded cursor-pointer"
                         title="Next Token"
                       >
                         +1
@@ -1988,7 +1994,7 @@ export default function SalesTracker({
                       placeholder="Rider / Note..."
                       value={onlineRiderNotes}
                       onChange={(e) => setOnlineRiderNotes(e.target.value)}
-                      className="flex-1 px-2 py-1 bg-white border border-stone-200 rounded-lg text-[11px] focus:outline-none focus:ring-1 focus:ring-orange-500"
+                      className="flex-1 px-2 py-1 bg-[#F5F6F8] border border-[#E5E7EB] rounded-md text-[11px] text-[#1F2937] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#C52031]/30 focus:border-[#C52031]"
                     />
                     <button
                       type="button"
@@ -1997,7 +2003,7 @@ export default function SalesTracker({
                         setSettlementTab('settle');
                         setIsSettlementModalOpen(true);
                       }}
-                      className="px-1.5 py-1 rounded-lg text-[10px] font-bold bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 border border-amber-300 transition-all cursor-pointer shrink-0"
+                      className="px-2 py-1 rounded-md text-[10px] font-bold bg-[#1D2530] hover:bg-[#141D26] text-white transition-all cursor-pointer shrink-0"
                       title="Bank Payout Settle"
                     >
                       Settle
@@ -2006,61 +2012,68 @@ export default function SalesTracker({
                 </div>
 
                 {/* 2. Online Cart Items List (Flex-1 with auto-scroll) */}
-                <div className="flex-1 min-h-[90px] overflow-y-auto pr-1 my-1">
+                <div className="flex-1 min-h-[90px] overflow-y-auto pr-1 my-1.5">
                   {onlineTotalUnits === 0 ? (
-                    <div className="py-4 px-3 text-center text-stone-400 bg-white rounded-xl border border-dashed border-stone-300">
-                      <p className="text-xs font-bold text-stone-600 flex items-center justify-center gap-1.5">
-                        <ShoppingBag className={`w-4 h-4 opacity-50 ${currentTheme.emptyIconText}`} />
-                        <span>Online Cart Khali Hai — Tap menu items</span>
+                    <div className="py-5 px-3 text-center text-[#6B7280] bg-[#F5F6F8] rounded-lg border border-dashed border-[#E5E7EB]">
+                      <p className="text-xs font-semibold text-[#1F2937] flex items-center justify-center gap-1.5">
+                        <ShoppingBag className="w-4 h-4 text-[#C52031]/70" />
+                        <span>No items added</span>
                       </p>
-                      <p className="text-[10px] text-stone-400 mt-0.5">
-                        {onlinePlatform} delivery order me multiple items punch karein
+                      <p className="text-[10px] text-[#6B7280] mt-0.5">
+                        {onlinePlatform} delivery order me items punch karein
                       </p>
                     </div>
                   ) : (
-                    <div className="space-y-1.5">
+                    <div className="divide-y divide-[#E5E7EB]">
                       {Object.values(onlineCart).map((entry) => (
                         <div 
                           key={entry.item.id}
-                          className="bg-white p-2 rounded-lg border border-stone-200 flex items-center justify-between gap-2 shadow-2xs"
+                          className="py-2 flex items-center justify-between gap-2"
                         >
                           <div className="min-w-0 flex-1">
-                            <h6 className="text-xs font-bold text-stone-900 break-words leading-snug">{entry.item.name}</h6>
-                            <div className="flex items-center gap-1 text-[11px] text-stone-500 mt-0.5">
-                              <span>Rate: ₹</span>
+                            <h6 className="text-xs font-semibold text-[#1F2937] break-words leading-snug">{entry.item.name}</h6>
+                            <div className="flex items-center gap-1 text-[10px] text-[#6B7280] mt-0.5">
+                              <span>₹</span>
                               <input
                                 type="number"
                                 value={entry.price}
                                 onChange={(e) => handleUpdateOnlineCartPrice(entry.item.id, e.target.value)}
-                                className="w-12 px-1 py-0.2 bg-stone-50 border border-stone-200 rounded font-bold text-stone-800 focus:outline-none"
+                                className="w-12 px-1 py-0.2 bg-[#F5F6F8] border border-[#E5E7EB] rounded font-bold text-[#1F2937] focus:outline-none focus:border-[#C52031]"
                               />
-                              <span>× {entry.qty} = <strong className={currentTheme.totalText}>₹{entry.price * entry.qty}</strong></span>
+                              <span>/ unit</span>
                             </div>
                           </div>
 
-                          {/* Quantity Controls */}
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => handleUpdateOnlineCartQty(entry.item.id, -1)}
-                              className="w-5 h-5 rounded bg-stone-100 hover:bg-stone-200 text-stone-700 flex items-center justify-center font-bold text-xs cursor-pointer"
-                            >
-                              -
-                            </button>
-                            <span className="w-5 text-center text-xs font-black text-stone-900">
-                              {entry.qty}
+                          {/* Quantity Stepper + Line Total */}
+                          <div className="flex items-center gap-2 shrink-0">
+                            <div className="inline-flex items-center border border-[#E5E7EB] rounded bg-[#F5F6F8] overflow-hidden">
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateOnlineCartQty(entry.item.id, -1)}
+                                className="w-5 h-5 hover:bg-[#E5E7EB] text-[#1F2937] flex items-center justify-center font-bold text-xs cursor-pointer"
+                              >
+                                -
+                              </button>
+                              <span className="w-6 text-center text-[11px] font-bold text-[#1F2937] bg-white h-5 flex items-center justify-center border-x border-[#E5E7EB] tabular-nums">
+                                {entry.qty}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateOnlineCartQty(entry.item.id, 1)}
+                                className="w-5 h-5 hover:bg-[#FDF5F6] text-[#C52031] flex items-center justify-center font-bold text-xs cursor-pointer"
+                              >
+                                +
+                              </button>
+                            </div>
+
+                            <span className="w-12 text-right text-xs font-bold text-[#1F2937] tabular-nums">
+                              ₹{entry.price * entry.qty}
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => handleUpdateOnlineCartQty(entry.item.id, 1)}
-                              className={`w-5 h-5 rounded ${currentTheme.padQtyBtn} flex items-center justify-center font-bold text-xs cursor-pointer`}
-                            >
-                              +
-                            </button>
+
                             <button
                               type="button"
                               onClick={() => handleUpdateOnlineCartQty(entry.item.id, -entry.qty)}
-                              className="p-0.5 text-stone-300 hover:text-rose-600 rounded transition-colors ml-0.5 cursor-pointer"
+                              className="p-0.5 text-gray-300 hover:text-[#C52031] rounded transition-colors cursor-pointer"
                               title="Remove item"
                             >
                               <Trash2 className="w-3 h-3" />
@@ -2073,14 +2086,14 @@ export default function SalesTracker({
                 </div>
 
                 {/* 3. Aggregator Offers, Packaging & Punch Button (Shrink-0, ALWAYS PINNED AT BOTTOM) */}
-                <div className="shrink-0 space-y-1.5 pt-1.5 border-t border-stone-200 bg-stone-50/90">
+                <div className="shrink-0 space-y-1.5 pt-2 border-t border-[#E5E7EB] bg-white">
                   {onlineTotalUnits > 0 && (
                     <div className="space-y-1">
                       {/* Offer / Discount Pills */}
-                      <div className="bg-white p-1.5 rounded-lg border border-stone-200 space-y-0.5">
+                      <div className="bg-[#F5F6F8] p-1.5 rounded-md border border-[#E5E7EB] space-y-0.5">
                         <div className="flex items-center justify-between">
-                          <span className="text-[10px] font-extrabold text-stone-600 uppercase flex items-center gap-1">
-                            <Tag className="w-2.5 h-2.5 text-rose-500" />
+                          <span className="text-[10px] font-bold text-[#6B7280] uppercase flex items-center gap-1">
+                            <Tag className="w-2.5 h-2.5 text-[#C52031]" />
                             <span>Offer:</span>
                           </span>
                           <div className="flex flex-wrap gap-0.5">
@@ -2097,8 +2110,8 @@ export default function SalesTracker({
                                 onClick={() => setOnlineDiscountType(d.id)}
                                 className={`px-1.5 py-0.2 rounded text-[9px] font-bold transition-all cursor-pointer ${
                                   onlineDiscountType === d.id
-                                    ? 'bg-rose-600 text-white shadow-2xs'
-                                    : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                                    ? 'bg-[#C52031] text-white shadow-2xs'
+                                    : 'bg-white text-[#6B7280] hover:text-[#1F2937] border border-[#E5E7EB]'
                                 }`}
                               >
                                 {d.label}
@@ -2112,14 +2125,14 @@ export default function SalesTracker({
                             placeholder="Discount ₹..."
                             value={onlineCustomDiscount}
                             onChange={(e) => setOnlineCustomDiscount(e.target.value)}
-                            className="w-full px-1.5 py-0.2 text-[10px] border border-stone-200 rounded focus:outline-none font-bold text-rose-600"
+                            className="w-full px-1.5 py-0.2 text-[10px] bg-white border border-[#E5E7EB] rounded focus:outline-none focus:border-[#C52031] font-bold text-[#C52031]"
                           />
                         )}
                       </div>
 
                       {/* Packaging Charge */}
-                      <div className="bg-white p-1.5 rounded-lg border border-stone-200 flex items-center justify-between">
-                        <span className="text-[10px] font-extrabold text-stone-600 uppercase">Packaging:</span>
+                      <div className="bg-[#F5F6F8] p-1.5 rounded-md border border-[#E5E7EB] flex items-center justify-between">
+                        <span className="text-[10px] font-bold text-[#6B7280] uppercase">Packaging:</span>
                         <div className="flex gap-1">
                           {[0, 10, 15, 20].map((pkg) => (
                             <button
@@ -2128,8 +2141,8 @@ export default function SalesTracker({
                               onClick={() => setOnlinePackaging(pkg)}
                               className={`px-1.5 py-0.2 rounded text-[9px] font-bold cursor-pointer transition-all ${
                                 onlinePackaging === pkg
-                                  ? 'bg-stone-800 text-amber-300'
-                                  : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                                  ? 'bg-[#1D2530] text-white'
+                                  : 'bg-white text-[#6B7280] hover:text-[#1F2937] border border-[#E5E7EB]'
                               }`}
                             >
                               {pkg === 0 ? '₹0' : `+₹${pkg}`}
@@ -2141,36 +2154,31 @@ export default function SalesTracker({
                   )}
 
                   {/* Bill Summary */}
-                  <div className="bg-white p-2 rounded-xl border border-stone-200 space-y-0.5 shadow-2xs">
-                    <div className="flex items-center justify-between text-[11px] text-stone-600">
-                      <span>Total Items:</span>
-                      <span className="font-bold text-stone-800">{onlineTotalUnits} units</span>
-                    </div>
-
-                    <div className="flex items-center justify-between text-[11px] text-stone-600">
-                      <span>Gross Item Total:</span>
-                      <span className="font-bold text-stone-800">₹{onlineSubtotal}</span>
+                  <div className="bg-[#F5F6F8]/70 px-2.5 py-2 rounded-lg border border-[#E5E7EB] space-y-0.5">
+                    <div className="flex items-center justify-between text-[11px] text-[#6B7280]">
+                      <span>Items ({onlineTotalUnits}):</span>
+                      <span className="font-semibold text-[#1F2937] tabular-nums">₹{onlineSubtotal}</span>
                     </div>
 
                     {onlineDiscountValue > 0 && (
-                      <div className="flex items-center justify-between text-[11px] text-rose-600 font-bold">
+                      <div className="flex items-center justify-between text-[11px] text-[#047857] font-semibold">
                         <span>Offer Discount:</span>
-                        <span>-₹{onlineDiscountValue}</span>
+                        <span className="tabular-nums">-₹{onlineDiscountValue}</span>
                       </div>
                     )}
 
                     {onlinePackaging > 0 && (
-                      <div className="flex items-center justify-between text-[11px] text-amber-700 font-bold">
-                        <span>Packaging Charge:</span>
-                        <span>+₹{onlinePackaging}</span>
+                      <div className="flex items-center justify-between text-[11px] text-[#1F2937] font-semibold">
+                        <span>Packaging:</span>
+                        <span className="tabular-nums">+₹{onlinePackaging}</span>
                       </div>
                     )}
 
-                    <div className="border-t border-stone-100 pt-1 flex items-center justify-between">
-                      <span className="text-xs font-black text-stone-800 uppercase tracking-wider">
-                        Payable Total:
+                    <div className="border-t border-[#E5E7EB] pt-1 mt-0.5 flex items-center justify-between">
+                      <span className="font-heading text-xs font-bold text-[#1F2937]">
+                        Total Payable:
                       </span>
-                      <span className={`text-base font-black ${currentTheme.totalText}`}>
+                      <span className="font-heading text-base font-extrabold text-[#C52031] tabular-nums">
                         ₹{onlineFinalBill}
                       </span>
                     </div>
@@ -2181,14 +2189,14 @@ export default function SalesTracker({
                     type="button"
                     onClick={handlePunchOnlineOrder}
                     disabled={onlineTotalUnits === 0}
-                    className={`w-full py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 shadow-md cursor-pointer ${
+                    className={`w-full py-2 px-3 rounded-md text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
                       onlineTotalUnits === 0
-                        ? 'bg-stone-200 text-stone-400 border border-stone-300 cursor-not-allowed shadow-none'
-                        : `${currentTheme.punchBtn} active:scale-98`
+                        ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                        : 'bg-[#C52031] hover:bg-[#A91B2A] text-white shadow-xs active:scale-98'
                     }`}
                   >
                     <Zap className="w-3.5 h-3.5 fill-white" />
-                    <span>⚡ Punch {onlinePlatform} Order ({onlineTotalUnits} Items • ₹{onlineFinalBill})</span>
+                    <span>Punch {onlinePlatform} Order ({onlineTotalUnits} • ₹{onlineFinalBill})</span>
                   </button>
                 </div>
               </div>
@@ -2198,37 +2206,32 @@ export default function SalesTracker({
 
           {/* LIVE SESSION PUNCH HISTORY RIBBON (CONFIRMATION TRAY - Left 9 cols) */}
           {sessionPunchedOrders.length > 0 && (
-            <div className="lg:col-span-9 xl:col-span-9 2xl:col-span-9 bg-[#293B35] text-[#F5F3ED] px-4 py-3 rounded-2xl border border-[#849681]/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 shadow-sm">
+            <div className="lg:col-span-9 xl:col-span-9 2xl:col-span-9 bg-[#1D2530] text-white px-4 py-3 rounded-xl border border-white/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 shadow-xs">
               <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#C6D3C0] shrink-0" />
-                <span className="text-xs font-bold text-[#EAE9DF]">Just Punched In This Session:</span>
+                <Sparkles className="w-4 h-4 text-[#C52031] shrink-0" />
+                <span className="text-xs font-bold text-gray-200">Just Punched In This Session:</span>
               </div>
               <div className="flex items-center gap-2 overflow-x-auto w-full sm:w-auto scrollbar-none pb-1 sm:pb-0">
                 {sessionPunchedOrders.slice(0, 4).map((ord) => {
-                  let badgeColor = 'text-[#C6D3C0] border-[#849681]/40';
-                  if (ord.channel === 'Counter UPI') badgeColor = 'text-sky-300 border-sky-500/30';
-                  else if (ord.channel === 'Swiggy') badgeColor = 'text-orange-300 border-orange-500/30';
-                  else if (ord.channel === 'Zomato') badgeColor = 'text-rose-300 border-rose-500/30';
-
                   return (
                     <div 
                       key={ord.id} 
-                      className={`bg-[#1e2e29] px-2.5 py-1 rounded-xl text-[11px] font-semibold border ${badgeColor} flex items-center gap-2 shrink-0 shadow-2xs`}
+                      className="bg-[#122333] px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-white/10 flex items-center gap-2 shrink-0"
                     >
-                      <span className="font-extrabold text-[#C6D3C0]">{ord.token}</span>
-                      <span className="text-[#849681]">({ord.channel})</span>
-                      <span className="text-white font-bold">₹{ord.bill}</span>
-                      <span className="text-[#EAE9DF] text-[10px]">✓ {ord.itemsCount} items</span>
+                      <span className="font-bold text-rose-300">{ord.token}</span>
+                      <span className="text-[#9EAAB4]">({ord.channel})</span>
+                      <span className="text-white font-bold tabular-nums">₹{ord.bill}</span>
+                      <span className="text-emerald-300 text-[10px]">✓ {ord.itemsCount}</span>
                       <button
                         type="button"
                         onClick={() => onOpenReceiptPrinter && onOpenReceiptPrinter(ord, 'bill')}
-                        className="px-1.5 py-0.5 bg-[#849681]/30 hover:bg-[#849681]/50 text-[#F5F3ED] rounded-md text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-colors border border-[#849681]/40"
+                        className="px-1.5 py-0.5 bg-[#C52031] hover:bg-[#A91B2A] text-white rounded text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
                         title="Thermal Bill Print Karein (58mm / 80mm)"
                       >
                         <Printer className="w-2.5 h-2.5" />
                         <span>Print</span>
                       </button>
-                      <span className="text-[#849681] text-[10px]">{ord.time}</span>
+                      <span className="text-[#9EAAB4] text-[10px]">{ord.time}</span>
                     </div>
                   );
                 })}
@@ -2237,36 +2240,36 @@ export default function SalesTracker({
           )}
 
           {/* 📜 SALES LOGS & TOKEN ORDERS HISTORY (Left 9 cols — ~75% / 70% width) */}
-          <div className="lg:col-span-9 xl:col-span-9 2xl:col-span-9 bg-[#F5F3ED] rounded-2xl border border-[#EAE9DF] p-4 sm:p-6 shadow-2xs space-y-4">
+          <div className="lg:col-span-9 xl:col-span-9 2xl:col-span-9 bg-white rounded-xl border border-[#E5E7EB] p-4 sm:p-5 shadow-xs space-y-4">
         
         {/* Header & View Mode Switcher */}
-        <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 border-b border-[#EAE9DF] pb-4">
+        <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 border-b border-[#E5E7EB] pb-4">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-2xl bg-[#EAE9DF] text-[#293B35] flex items-center justify-center font-bold">
+            <div className="w-9 h-9 rounded-lg bg-[#FDF5F6] text-[#C52031] border border-[#F5C6CB] flex items-center justify-center font-bold">
               <Clock className="w-4 h-4" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-sm sm:text-base font-bold text-[#293B35]">Order & Sales History</h3>
-                <span className="text-xs bg-white text-[#293B35] px-2.5 py-0.5 rounded-full font-bold border border-[#EAE9DF]">
+                <h3 className="font-heading text-sm sm:text-base font-bold text-[#1F2937]">Order & Sales History</h3>
+                <span className="text-xs bg-[#F5F6F8] text-[#1F2937] px-2.5 py-0.5 rounded-full font-bold border border-[#E5E7EB]">
                   {groupedTokenOrders.length} Token Orders • {totalFilteredUnits} Items
                 </span>
               </div>
-              <p className="text-[11px] text-[#849681]">
+              <p className="text-[11px] text-[#6B7280]">
                 Har token order ke items aur punch hone ka exact time
               </p>
             </div>
           </div>
 
           {/* View Mode Toggle: Tokens vs Item-wise */}
-          <div className="flex items-center bg-stone-200/60 p-1 rounded-xl self-start md:self-auto border border-stone-200/70">
+          <div className="flex items-center bg-[#F5F6F8] p-1 rounded-lg self-start md:self-auto border border-[#E5E7EB]">
             <button
               type="button"
               onClick={() => setHistoryViewMode('tokens')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
                 historyViewMode === 'tokens'
-                  ? 'bg-white text-stone-900 shadow-xs'
-                  : 'text-stone-500 hover:text-stone-800'
+                  ? 'bg-white text-[#1F2937] shadow-2xs'
+                  : 'text-[#6B7280] hover:text-[#1F2937]'
               }`}
             >
               <span>🎫 Token Orders ({groupedTokenOrders.length})</span>
@@ -2274,10 +2277,10 @@ export default function SalesTracker({
             <button
               type="button"
               onClick={() => setHistoryViewMode('items')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
                 historyViewMode === 'items'
-                  ? 'bg-white text-stone-900 shadow-xs'
-                  : 'text-stone-500 hover:text-stone-800'
+                  ? 'bg-white text-[#1F2937] shadow-2xs'
+                  : 'text-[#6B7280] hover:text-[#1F2937]'
               }`}
             >
               <span>📋 Item-wise ({filteredLogs.length} rows)</span>
@@ -2285,10 +2288,10 @@ export default function SalesTracker({
             <button
               type="button"
               onClick={() => setHistoryViewMode('trash')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
                 historyViewMode === 'trash'
-                  ? 'bg-rose-600 text-white shadow-xs'
-                  : 'text-rose-600 hover:bg-rose-50'
+                  ? 'bg-[#C52031] text-white shadow-2xs'
+                  : 'text-[#C52031] hover:bg-[#FDF5F6]'
               }`}
               title="Deleted orders & Pass PIN protected Trash"
             >
@@ -2304,20 +2307,20 @@ export default function SalesTracker({
             <button
               type="button"
               onClick={() => setOrderStatusTab('active')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-2 ${
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
                 orderStatusTab === 'active'
-                  ? 'bg-[#293B35] text-[#F5F3ED] shadow-xs ring-2 ring-[#C6D3C0]'
-                  : 'bg-white border border-[#EAE9DF] text-[#849681] hover:bg-[#EAE9DF]/60 hover:text-[#293B35]'
+                  ? 'bg-[#C52031] text-white shadow-xs ring-2 ring-[#C52031]/20'
+                  : 'bg-[#F5F6F8] border border-[#E5E7EB] text-[#6B7280] hover:text-[#1F2937]'
               }`}
               title="Currently Running / Unbilled Active Orders"
             >
               <span className="relative flex h-2 w-2">
-                <span className={`${orderStatusTab === 'active' && activeOrdersCount > 0 ? 'animate-ping' : ''} absolute inline-flex h-full w-full rounded-full bg-[#C6D3C0] opacity-75`}></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-[#849681]"></span>
+                <span className={`${orderStatusTab === 'active' && activeOrdersCount > 0 ? 'animate-ping' : ''} absolute inline-flex h-full w-full rounded-full bg-white opacity-75`}></span>
+                <span className={`relative inline-flex rounded-full h-2 w-2 ${orderStatusTab === 'active' ? 'bg-white' : 'bg-[#C52031]'}`}></span>
               </span>
               <span>Active Orders</span>
               <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                orderStatusTab === 'active' ? 'bg-[#849681] text-white' : 'bg-[#EAE9DF] text-[#293B35]'
+                orderStatusTab === 'active' ? 'bg-black/20 text-white' : 'bg-white text-[#1F2937] border border-[#E5E7EB]'
               }`}>
                 {activeOrdersCount}
               </span>
@@ -2326,17 +2329,17 @@ export default function SalesTracker({
             <button
               type="button"
               onClick={() => setOrderStatusTab('completed')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-2 ${
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
                 orderStatusTab === 'completed'
-                  ? 'bg-[#293B35] text-[#F5F3ED] shadow-xs ring-2 ring-[#C6D3C0]'
-                  : 'bg-white border border-[#EAE9DF] text-[#849681] hover:bg-[#EAE9DF]/60 hover:text-[#293B35]'
+                  ? 'bg-[#1D2530] text-white shadow-xs ring-2 ring-[#1D2530]/20'
+                  : 'bg-[#F5F6F8] border border-[#E5E7EB] text-[#6B7280] hover:text-[#1F2937]'
               }`}
               title="Billed & Closed Completed Orders"
             >
-              <CheckCircle2 className="w-3.5 h-3.5 text-[#849681]" />
+              <CheckCircle2 className={`w-3.5 h-3.5 ${orderStatusTab === 'completed' ? 'text-emerald-400' : 'text-[#047857]'}`} />
               <span>Completed Orders</span>
               <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                orderStatusTab === 'completed' ? 'bg-[#849681] text-white' : 'bg-[#EAE9DF] text-[#293B35]'
+                orderStatusTab === 'completed' ? 'bg-white/15 text-white' : 'bg-white text-[#1F2937] border border-[#E5E7EB]'
               }`}>
                 {completedOrdersCount}
               </span>
@@ -2348,7 +2351,7 @@ export default function SalesTracker({
             <select
               value={filterPaymentMode}
               onChange={(e) => setFilterPaymentMode(e.target.value)}
-              className="px-2.5 py-1.5 bg-white border border-[#EAE9DF] rounded-xl text-xs font-bold text-[#293B35] focus:outline-none"
+              className="px-2.5 py-1.5 bg-[#F5F6F8] border border-[#E5E7EB] rounded-lg text-xs font-bold text-[#1F2937] focus:outline-none focus:border-[#C52031]"
             >
               <option value="All">All Channels</option>
               <option value="Cash">💵 Cash</option>
@@ -2363,13 +2366,13 @@ export default function SalesTracker({
               placeholder="Search token / dish..."
               value={searchItem}
               onChange={(e) => setSearchItem(e.target.value)}
-              className="px-3 py-1.5 bg-white border border-[#EAE9DF] rounded-xl text-xs w-36 sm:w-44 focus:outline-none focus:border-[#849681] text-[#293B35]"
+              className="px-3 py-1.5 bg-[#F5F6F8] border border-[#E5E7EB] rounded-lg text-xs w-36 sm:w-44 focus:bg-white focus:outline-none focus:border-[#C52031] text-[#1F2937]"
             />
 
             {(filterDate !== todayDateStr || filterPaymentMode !== 'All' || searchItem) && (
               <button 
                 onClick={() => { setFilterDate(todayDateStr); setFilterPaymentMode('All'); setSearchItem(''); }} 
-                className="text-xs text-rose-600 hover:text-rose-700 font-bold cursor-pointer underline px-1"
+                className="text-xs text-[#C52031] hover:text-[#A91B2A] font-bold cursor-pointer underline px-1"
                 title="Reset filters"
               >
                 Reset
@@ -2380,15 +2383,15 @@ export default function SalesTracker({
 
         {/* Sub-bar for Completed Orders: Date Selector Pills */}
         {orderStatusTab === 'completed' && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#EAE9DF]">
-            <span className="text-[11px] font-bold text-[#849681] uppercase tracking-wider mr-1">Date:</span>
+          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[#E5E7EB]">
+            <span className="text-[11px] font-bold text-[#6B7280] uppercase tracking-wider mr-1">Date:</span>
             <button
               type="button"
               onClick={() => setFilterDate(todayDateStr)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
                 filterDate === todayDateStr
-                  ? 'bg-[#293B35] text-[#F5F3ED] font-black shadow-xs'
-                  : 'bg-white border border-[#EAE9DF] text-[#849681] hover:bg-[#EAE9DF]/60 hover:text-[#293B35]'
+                  ? 'bg-[#C52031] text-white shadow-2xs'
+                  : 'bg-[#F5F6F8] border border-[#E5E7EB] text-[#6B7280] hover:text-[#1F2937]'
               }`}
               title="Show Present Date Orders (Today)"
             >
@@ -2399,10 +2402,10 @@ export default function SalesTracker({
             <button
               type="button"
               onClick={() => setFilterDate(yesterdayDateStr)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
                 filterDate === yesterdayDateStr
-                  ? 'bg-[#293B35] text-[#F5F3ED] font-black shadow-xs'
-                  : 'bg-white border border-[#EAE9DF] text-[#849681] hover:bg-[#EAE9DF]/60 hover:text-[#293B35]'
+                  ? 'bg-[#C52031] text-white shadow-2xs'
+                  : 'bg-[#F5F6F8] border border-[#E5E7EB] text-[#6B7280] hover:text-[#1F2937]'
               }`}
               title="Show Last Day Orders (Yesterday)"
             >
@@ -2725,10 +2728,10 @@ export default function SalesTracker({
                           <button
                             type="button"
                             onClick={() => handleStartEditOrder(order)}
-                            className="flex items-center gap-1.5 px-3 py-1.5 bg-[#EAE9DF] hover:bg-[#C6D3C0] text-[#293B35] border border-[#C6D3C0] rounded-xl font-bold cursor-pointer transition-colors shadow-2xs active:scale-95"
+                            className="flex items-center gap-1.5 px-3 py-1.5 bg-[#FDF5F6] hover:bg-[#FCE8EA] text-[#C52031] border border-[#F5C6CB] rounded-lg font-bold cursor-pointer transition-colors shadow-2xs active:scale-95"
                             title="Is active order me aur items add ya edit karein (Same token ID rahega)"
                           >
-                            <Pencil className="w-3.5 h-3.5 text-[#293B35]" />
+                            <Pencil className="w-3.5 h-3.5 text-[#C52031]" />
                             <span>✏️ Edit / Add Items</span>
                           </button>
                         )}
@@ -2756,10 +2759,10 @@ export default function SalesTracker({
                               }
                             }
                           }}
-                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-bold cursor-pointer transition-colors shadow-2xs active:scale-95 ${
+                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold cursor-pointer transition-colors shadow-2xs active:scale-95 ${
                             order.orderStatus === 'active'
-                              ? 'bg-[#293B35] hover:bg-[#1e2e29] text-white shadow-sm shadow-[#293B35]/25'
-                              : 'bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200'
+                              ? 'bg-[#C52031] hover:bg-[#A91B2A] text-white shadow-xs'
+                              : 'bg-[#F5F6F8] hover:bg-[#E5E7EB] text-[#1F2937] border border-[#E5E7EB]'
                           }`}
                           title={order.orderStatus === 'active' ? "Order Complete karein aur Thermal Bill Print karein" : "Thermal Receipt Reprint karein"}
                         >

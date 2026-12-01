@@ -175,10 +175,10 @@ export default function CafeProfileModal({
       <div className="bg-white border border-slate-200 rounded-3xl w-full max-w-xl shadow-2xl overflow-hidden my-auto">
         
         {/* Header */}
-        <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 p-6 text-white relative flex items-center justify-between">
+        <div className="bg-[#0C1620] p-6 text-white relative flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-white/10 backdrop-blur-md border border-white/20 flex items-center justify-center shadow-lg">
-              <Store className="w-6 h-6 text-indigo-300" />
+            <div className="w-12 h-12 rounded-xl bg-[#C52031]/20 border border-[#C52031]/40 flex items-center justify-center">
+              <Store className="w-6 h-6 text-rose-300" />
             </div>
             <div>
               <h2 className="text-xl font-bold tracking-tight">
@@ -443,10 +443,10 @@ export default function CafeProfileModal({
           )}
 
           {/* 🍽️ Business Catalog Presets: Hotel & Restaurant vs Cafe */}
-          <div className="bg-gradient-to-br from-indigo-50/80 via-purple-50/60 to-blue-50/40 border border-indigo-200/80 rounded-2xl p-4 space-y-3 shadow-xs">
+          <div className="bg-[#FDF5F6] border border-[#F5C6CB] rounded-2xl p-4 space-y-3 shadow-xs">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-indigo-600/20">
+                <div className="w-9 h-9 rounded-xl bg-[#C52031] text-white flex items-center justify-center shrink-0 shadow-xs">
                   <UtensilsCrossed className="w-4 h-4" />
                 </div>
                 <div>
@@ -513,7 +513,7 @@ export default function CafeProfileModal({
                     }
                   }
                 }}
-                className="p-2.5 bg-gradient-to-r from-indigo-600 to-violet-700 hover:from-indigo-700 hover:to-violet-800 text-white rounded-xl shadow-xs cursor-pointer transition-all flex items-center justify-center gap-2 text-xs font-bold disabled:opacity-50"
+                className="p-2.5 bg-[#C52031] hover:bg-[#A91B2A] text-white rounded-[4px] shadow-xs cursor-pointer transition-all flex items-center justify-center gap-2 text-xs font-bold disabled:opacity-50"
               >
                 <Coffee className="w-4 h-4" />
                 <span>Load Fast Food Cafe Pack</span>
@@ -692,7 +692,7 @@ export default function CafeProfileModal({
               <button
                 type="button"
                 onClick={() => setIsAddingOutlet(!isAddingOutlet)}
-                className="flex items-center gap-1 px-3 py-1.5 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white text-xs font-semibold rounded-xl cursor-pointer shadow-xs transition-all"
+                className="flex items-center gap-1 px-3 py-1.5 bg-[#C52031] hover:bg-[#A91B2A] text-white text-xs font-semibold rounded-[4px] cursor-pointer shadow-xs transition-all"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Naya Branch Add Karein</span>

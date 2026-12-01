@@ -12,9 +12,9 @@ export default function BrandLogo({ size = 'md', showText = true, textLight = fa
   return (
     <div className="flex items-center gap-2.5 sm:gap-3 select-none">
       {/* Brand Icon SVG Emblem */}
-      <div className={`relative ${sizeMap[size] || sizeMap.md} rounded-2xl p-1.5 bg-gradient-to-br from-indigo-600 via-blue-700 to-slate-900 border border-indigo-400/30 shadow-md shadow-indigo-600/20 flex items-center justify-center group overflow-hidden shrink-0`}>
+      <div className={`relative ${sizeMap[size] || sizeMap.md} rounded-xl p-1.5 bg-gradient-to-br from-[#C52031] via-[#B30B1C] to-[#1D2530] border border-[#C52031]/30 shadow-sm shadow-[#C52031]/20 flex items-center justify-center group overflow-hidden shrink-0`}>
         {/* Glow backdrop */}
-        <div className="absolute inset-0 bg-gradient-to-tr from-indigo-500/30 to-emerald-400/20 opacity-90 group-hover:opacity-100 transition-opacity" />
+        <div className="absolute inset-0 bg-gradient-to-tr from-[#C52031]/30 to-white/10 opacity-90 group-hover:opacity-100 transition-opacity" />
         
         <svg
           viewBox="0 0 48 48"
@@ -89,13 +89,13 @@ export default function BrandLogo({ size = 'md', showText = true, textLight = fa
       {showText && (
         <div className="flex flex-col">
           <div className="flex items-center gap-1.5">
-            <span className={`text-lg sm:text-xl font-extrabold tracking-tight ${textLight ? 'text-white' : 'text-slate-900'}`}>
-              Cafe<span className="text-indigo-600">Pulse</span>
+            <span className={`font-heading text-lg sm:text-xl font-bold tracking-tight ${textLight ? 'text-white' : 'text-[#1F2937]'}`}>
+              Cafe<span className="text-[#C52031]">Pulse</span>
             </span>
-            <span className={`text-[9px] font-sans font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md ${
+            <span className={`text-[9px] font-sans font-bold uppercase tracking-wider px-1.5 py-0.5 rounded ${
               textLight 
-                ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-400/30' 
-                : 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                ? 'bg-[#C52031]/20 text-rose-200 border border-[#C52031]/40' 
+                : 'bg-[#FDF5F6] text-[#C52031] border border-[#F5C6CB]'
             }`}>
               Cloud POS
             </span>
