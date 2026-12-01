@@ -1989,6 +1989,22 @@ export default function App() {
     showToast(`Table #${target ? target.tableNumber : ''} Order: ${newStatus.toUpperCase()}`);
   };
 
+  const handleCustomerMarkUpiPaid = (orderId) => {
+    const activeId = currentCafe?.cafeId || 'default';
+    const updated = diningOrders.map(o => o.id === orderId ? { ...o, paymentPreference: 'UPI Paid (Customer)', _syncPending: true } : o);
+    setDiningOrders(updated);
+    saveStoredDiningOrders(updated, activeId);
+
+    const target = updated.find(o => o.id === orderId);
+    if (target && isFirebaseConfigured()) {
+      syncSingleDiningOrder(target, activeId).then((ok) => {
+        markItemsSynced(setDiningOrders, saveStoredDiningOrders, activeId, new Set([String(target.id)]), ok, 'customer payment');
+      });
+    }
+
+    showToast('Payment confirmation sent to counter!');
+  };
+
   const handleSettleDiningOrderToSales = (order, paymentMode = 'Cash') => {
     if (!order || !order.items || order.items.length === 0) return;
 
@@ -2145,7 +2161,10 @@ export default function App() {
         tableNumber={customerTableNumber || '1'}
         menuItems={menuItems}
         inventoryItems={inventoryItems}
+        diningOrders={diningOrders}
+        cafeProfile={currentCafe}
         onSubmitOrder={handleCustomerPlaceOrder}
+        onMarkOrderPaid={handleCustomerMarkUpiPaid}
         onSwitchToAdmin={() => {
           setIsCustomerMode(false);
           try {

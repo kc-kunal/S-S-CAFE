@@ -461,7 +461,14 @@ export default function DiningManager({
                             #{order.tableNumber}
                           </span>
                           <div>
-                            <span className="text-xs font-bold text-[#1F2937]">Table #{order.tableNumber}</span>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-xs font-bold text-[#1F2937]">Table #{order.tableNumber}</span>
+                              {order.customerName && (
+                                <span className="text-[10px] font-semibold text-[#4B5563] bg-[#F5F6F8] border border-[#E5E7EB] px-1.5 py-0.5 rounded-md">
+                                  {order.customerName}
+                                </span>
+                              )}
+                            </div>
                             <div className="text-[10px] text-[#6B7280] flex items-center gap-1">
                               <Clock className="w-3 h-3 text-[#6B7280]" />
                               <span>{order.createdAt ? new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Just now'}</span>
@@ -469,8 +476,8 @@ export default function DiningManager({
                           </div>
                         </div>
 
-                        {/* Status Badge */}
-                        <div className="text-right">
+                        {/* Status & Payment Badges */}
+                        <div className="text-right flex flex-col items-end gap-1">
                           <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
                             isPending
                               ? 'bg-[#FDF5F6] text-[#C52031] border border-[#F5C6CB] animate-pulse'
@@ -482,6 +489,19 @@ export default function DiningManager({
                           }`}>
                             {isPending ? '🔴 New Order' : isPreparing ? '🟡 In Kitchen' : isServed ? '⚫ Served' : '🟢 Billed'}
                           </span>
+                          {order.paymentPreference && (
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                order.paymentPreference === 'UPI Paid (Customer)'
+                                  ? 'bg-emerald-50 text-[#047857] border-emerald-200'
+                                  : order.paymentPreference.includes('UPI')
+                                    ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                    : 'bg-[#F5F6F8] text-[#4B5563] border-[#E5E7EB]'
+                              }`}
+                            >
+                              {order.paymentPreference}
+                            </span>
+                          )}
                         </div>
                       </div>
 
