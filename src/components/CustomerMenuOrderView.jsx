@@ -21,6 +21,7 @@ import {
   Bell,
   Receipt,
   ChevronRight,
+  AlertCircle,
 } from 'lucide-react';
 import { checkItemStock } from '../utils/storage';
 import { getItemImageUrl, isItemVeg, DEFAULT_FOOD_IMAGE } from '../utils/foodImages';
@@ -64,6 +65,12 @@ const STATUS_RANK = {
   billed: 3,
 };
 
+function getItemPrice(item) {
+  const raw = item?.sellingPrice ?? item?.price ?? 0;
+  const num = Number(raw);
+  return Number.isFinite(num) ? num : 0;
+}
+
 function getOrderTimestampMs(order) {
   if (!order?.createdAt) return 0;
   const ts = new Date(order.createdAt).getTime();
@@ -81,8 +88,9 @@ export default function CustomerMenuOrderView({
   onSwitchToAdmin,
   cafeName = 'S&S Cafe',
 }) {
+  const normalizedTable = String(tableNumber || '1').replace(/^table\s*/i, '');
   const cafeIdKey = cafeProfile?.cafeId || 'default';
-  const storageKey = `cafe_qr_active_order_${cafeIdKey}_t${tableNumber}`;
+  const storageKey = `cafe_qr_active_order_${cafeIdKey}_t${normalizedTable}`;
 
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
@@ -94,6 +102,7 @@ export default function CustomerMenuOrderView({
   const [customerNotes, setCustomerNotes] = useState('');
   const [paymentPreference, setPaymentPreference] = useState('Pay at Counter'); // 'Pay at Counter' | 'Pay Now via UPI'
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
   const [previewItem, setPreviewItem] = useState(null);
 
   // Tracking & Payment states
@@ -102,7 +111,6 @@ export default function CustomerMenuOrderView({
       const raw = localStorage.getItem(storageKey);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
-      // Expire after 8 hours so stale sessions clear naturally
       if (parsed?.savedAt && Date.now() - parsed.savedAt > 8 * 60 * 60 * 1000) {
         localStorage.removeItem(storageKey);
         return null;
@@ -135,17 +143,15 @@ export default function CustomerMenuOrderView({
   const liveSyncedOrder = useMemo(() => {
     if (!trackedSnapshot) return null;
     const tableOrders = (diningOrders || []).filter(
-      (o) => String(o.tableNumber) === String(tableNumber)
+      (o) => String(o.tableNumber).replace(/^table\s*/i, '') === normalizedTable
     );
     if (tableOrders.length === 0) return null;
 
-    // 1. Exact ID match if available
     if (trackedSnapshot.orderId) {
       const exact = tableOrders.find((o) => String(o.id) === String(trackedSnapshot.orderId));
       if (exact) return exact;
     }
 
-    // 2. Match nearest order for this table placed around trackedSnapshot.createdAt
     const snapTs = trackedSnapshot.createdAt || 0;
     const candidates = tableOrders
       .map((o) => ({ order: o, ts: getOrderTimestampMs(o) }))
@@ -160,7 +166,7 @@ export default function CustomerMenuOrderView({
     }
 
     return null;
-  }, [diningOrders, tableNumber, trackedSnapshot]);
+  }, [diningOrders, normalizedTable, trackedSnapshot]);
 
   // Combined view object for tracker & payment screen
   const activeOrderView = useMemo(() => {
@@ -171,7 +177,7 @@ export default function CustomerMenuOrderView({
     const pref = liveSyncedOrder?.paymentPreference || trackedSnapshot?.paymentPreference || 'Pay at Counter';
     return {
       id: liveSyncedOrder?.id || trackedSnapshot?.orderId || '',
-      tableNumber: liveSyncedOrder?.tableNumber || tableNumber,
+      tableNumber: liveSyncedOrder?.tableNumber || normalizedTable,
       status,
       totalAmount,
       items,
@@ -181,7 +187,7 @@ export default function CustomerMenuOrderView({
       createdAt: liveSyncedOrder?.createdAt || trackedSnapshot?.createdAt,
       isSynced: Boolean(liveSyncedOrder),
     };
-  }, [trackedSnapshot, liveSyncedOrder, tableNumber]);
+  }, [trackedSnapshot, liveSyncedOrder, normalizedTable]);
 
   const effectiveUpiId = useMemo(
     () => resolveEffectiveUpiId(cafeProfile?.upiId || '', cafeProfile),
@@ -191,8 +197,8 @@ export default function CustomerMenuOrderView({
   const upiPaymentUri = useMemo(() => {
     if (!activeOrderView || !effectiveUpiId || activeOrderView.totalAmount <= 0) return '';
     const refLabel = activeOrderView.id
-      ? `TBL${tableNumber}-${String(activeOrderView.id).slice(-5)}`
-      : `TBL${tableNumber}`;
+      ? `TBL${normalizedTable}-${String(activeOrderView.id).slice(-5)}`
+      : `TBL${normalizedTable}`;
     return buildUpiPaymentUri(
       effectiveUpiId,
       cafeName,
@@ -200,9 +206,8 @@ export default function CustomerMenuOrderView({
       refLabel,
       cafeProfile
     );
-  }, [activeOrderView, effectiveUpiId, cafeName, tableNumber, cafeProfile]);
+  }, [activeOrderView, effectiveUpiId, cafeName, normalizedTable, cafeProfile]);
 
-  // Generate dynamic amount-filled QR code whenever order total or UPI config changes
   useEffect(() => {
     let active = true;
     if (!activeOrderView || !effectiveUpiId || activeOrderView.totalAmount <= 0) {
@@ -210,8 +215,8 @@ export default function CustomerMenuOrderView({
       return;
     }
     const refLabel = activeOrderView.id
-      ? `TBL${tableNumber}-${String(activeOrderView.id).slice(-5)}`
-      : `TBL${tableNumber}`;
+      ? `TBL${normalizedTable}-${String(activeOrderView.id).slice(-5)}`
+      : `TBL${normalizedTable}`;
 
     generateDynamicUpiQrDataUrl(
       effectiveUpiId,
@@ -226,15 +231,13 @@ export default function CustomerMenuOrderView({
     return () => {
       active = false;
     };
-  }, [activeOrderView?.id, activeOrderView?.totalAmount, effectiveUpiId, cafeName, tableNumber, cafeProfile]);
+  }, [activeOrderView?.id, activeOrderView?.totalAmount, effectiveUpiId, cafeName, normalizedTable, cafeProfile]);
 
-  // Available menu categories
   const categories = useMemo(() => {
     const cats = new Set(menuItems.map((i) => i.category).filter(Boolean));
     return ['All', ...Array.from(cats)];
   }, [menuItems]);
 
-  // Filtered menu items
   const filteredItems = useMemo(() => {
     return menuItems.filter((item) => {
       if (selectedCategory !== 'All' && item.category !== selectedCategory) return false;
@@ -250,18 +253,18 @@ export default function CustomerMenuOrderView({
     });
   }, [menuItems, selectedCategory, vegOnly, searchQuery]);
 
-  // Cart totals
   const cartEntries = useMemo(() => Object.values(cart), [cart]);
   const cartCount = useMemo(
     () => cartEntries.reduce((sum, entry) => sum + entry.quantity, 0),
     [cartEntries]
   );
   const cartTotal = useMemo(
-    () => cartEntries.reduce((sum, entry) => sum + Number(entry.item.price || 0) * entry.quantity, 0),
+    () => cartEntries.reduce((sum, entry) => sum + getItemPrice(entry.item) * entry.quantity, 0),
     [cartEntries]
   );
 
   const updateCartQuantity = (item, delta) => {
+    if (delta > 0 && item?.isAvailable === false) return;
     setCart((prev) => {
       const existing = prev[item.id];
       const nextQty = (existing ? existing.quantity : 0) + delta;
@@ -280,38 +283,52 @@ export default function CustomerMenuOrderView({
   const handlePlaceOrder = async () => {
     if (cartEntries.length === 0 || isSubmitting) return;
     setIsSubmitting(true);
+    setSubmitError('');
 
-    const nowTs = Date.now();
-    const orderItems = cartEntries.map(({ item, quantity }) => ({
-      id: item.id,
-      name: item.name,
-      price: Number(item.price || 0),
-      quantity,
-      category: item.category || '',
-    }));
+    const nowDate = new Date();
+    const orderId = `ord-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const orderItems = cartEntries.map(({ item, quantity }) => {
+      const unitPrice = getItemPrice(item);
+      return {
+        id: item.id,
+        name: item.name,
+        price: unitPrice,
+        sellingPrice: unitPrice,
+        costPrice: Number(item.costPrice || 0),
+        category: item.category || '',
+        quantity,
+        total: Number((unitPrice * quantity).toFixed(2)),
+      };
+    });
 
     const payload = {
-      tableNumber: String(tableNumber),
+      id: orderId,
+      tableNumber: normalizedTable,
       items: orderItems,
       totalAmount: Number(cartTotal.toFixed(2)),
       customerName: customerName.trim(),
       customerNotes: customerNotes.trim(),
       paymentPreference,
+      status: 'pending',
+      createdAt: nowDate.toISOString(),
+      date: nowDate.toISOString().split('T')[0],
     };
 
     try {
-      const created = onSubmitOrder ? await onSubmitOrder(payload) : null;
+      if (onSubmitOrder) {
+        await onSubmitOrder(payload);
+      }
       const snapshot = {
-        orderId: created?.id || null,
-        tableNumber: String(tableNumber),
+        orderId,
+        tableNumber: normalizedTable,
         totalAmount: payload.totalAmount,
         items: orderItems,
         customerName: payload.customerName,
         customerNotes: payload.customerNotes,
         paymentPreference: payload.paymentPreference,
-        status: created?.status || 'pending',
-        createdAt: created?.createdAt ? getOrderTimestampMs(created) : nowTs,
-        savedAt: nowTs,
+        status: 'pending',
+        createdAt: nowDate.getTime(),
+        savedAt: Date.now(),
       };
       setTrackedSnapshot(snapshot);
       setCart({});
@@ -319,6 +336,8 @@ export default function CustomerMenuOrderView({
       setShowCartModal(false);
       setJustSubmitted(true);
       setShowTrackerScreen(true);
+    } catch (err) {
+      setSubmitError(err?.message || 'Unable to place order right now. Please try again or inform counter staff.');
     } finally {
       setIsSubmitting(false);
     }
@@ -366,11 +385,10 @@ export default function CustomerMenuOrderView({
   // ============================================================================
   if (showTrackerScreen && activeOrderView) {
     return (
-      <div className="min-h-screen bg-[#F3F4F6] text-[#1F2937] pb-10">
-        {/* Clean Light Top Bar */}
-        <header className="sticky top-0 z-30 bg-[#FFFFFF] border-b border-[#E5E7EB] shadow-xs">
-          <div className="max-w-2xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
+      <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#F3F4F6] text-[#1F2937] pb-10">
+        <header className="sticky top-0 z-30 bg-[#FFFFFF] border-b border-[#E5E7EB] shadow-sm">
+          <div className="max-w-2xl mx-auto px-3 sm:px-4 py-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
                 onClick={() => setShowTrackerScreen(false)}
@@ -380,33 +398,33 @@ export default function CustomerMenuOrderView({
                 <ArrowLeft className="w-4 h-4" />
               </button>
               <div className="min-w-0">
-                <h1 className="font-heading font-bold text-base text-[#1F2937] truncate">
+                <h1 className="font-heading font-bold text-sm sm:text-base text-[#1F2937] truncate">
                   {cafeName}
                 </h1>
-                <p className="text-xs text-[#6B7280] flex items-center gap-1.5">
-                  <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#047857] animate-pulse" />
-                  Live Order Tracker • Table #{tableNumber}
+                <p className="text-[11px] sm:text-xs text-[#6B7280] flex items-center gap-1.5 truncate">
+                  <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#047857] animate-pulse shrink-0" />
+                  Live Tracker • Table #{normalizedTable}
                 </p>
               </div>
             </div>
 
-            <span className="px-3 py-1 rounded-full bg-[#FDF5F6] text-[#C52031] border border-[#F5C6CB] text-xs font-bold shrink-0">
-              Table #{tableNumber}
+            <span className="px-2.5 sm:px-3 py-1 rounded-full bg-[#FDF5F6] text-[#C52031] border border-[#F5C6CB] text-[11px] sm:text-xs font-bold shrink-0">
+              Table #{normalizedTable}
             </span>
           </div>
         </header>
 
-        <main className="max-w-2xl mx-auto px-4 pt-5 space-y-4">
+        <main className="max-w-2xl mx-auto px-3 sm:px-4 pt-4 space-y-3.5">
           {/* Thank You / Confirmation Card */}
-          <section className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 shadow-xs relative overflow-hidden">
+          <section className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-4 sm:p-5 shadow-sm relative overflow-hidden">
             <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#C52031] via-[#E11D48] to-[#047857]" />
-            <div className="flex items-start gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-[#047857] shrink-0">
+            <div className="flex items-start gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-[#047857] shrink-0">
                 <CheckCircle2 className="w-6 h-6" />
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="font-heading font-bold text-lg text-[#1F2937]">
+                  <h2 className="font-heading font-bold text-base sm:text-lg text-[#1F2937]">
                     {justSubmitted
                       ? 'Thank You! Order Placed'
                       : isBilled
@@ -414,7 +432,7 @@ export default function CustomerMenuOrderView({
                         : 'Your Order Status'}
                   </h2>
                   <span
-                    className={`text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full border ${
+                    className={`text-[10px] sm:text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full border ${
                       isBilled
                         ? 'bg-emerald-50 text-[#047857] border-emerald-200'
                         : activeOrderView.status === 'served'
@@ -427,11 +445,11 @@ export default function CustomerMenuOrderView({
                     {currentStepInfo.label}
                   </span>
                 </div>
-                <p className="text-sm text-[#4B5563] mt-1">
+                <p className="text-xs sm:text-sm text-[#4B5563] mt-1">
                   {activeOrderView.customerName
-                    ? `Hi ${activeOrderView.customerName}, we have received your order for `
-                    : 'Your order for '}
-                  <strong className="text-[#1F2937]">Table #{tableNumber}</strong>
+                    ? `Hi ${activeOrderView.customerName}, order received for `
+                    : 'Order received for '}
+                  <strong className="text-[#1F2937]">Table #{normalizedTable}</strong>
                   {' • '}
                   <strong className="text-[#C52031] font-heading">
                     ₹{activeOrderView.totalAmount.toFixed(2)}
@@ -443,13 +461,13 @@ export default function CustomerMenuOrderView({
           </section>
 
           {/* Live 4-Step Order Tracker */}
-          <section className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 shadow-xs">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="font-heading font-bold text-sm text-[#1F2937] uppercase tracking-wider flex items-center gap-2">
-                <Clock className="w-4 h-4 text-[#C52031]" />
+          <section className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-4 sm:p-5 shadow-sm">
+            <div className="flex items-center justify-between gap-2 mb-4">
+              <h3 className="font-heading font-bold text-xs sm:text-sm text-[#1F2937] uppercase tracking-wider flex items-center gap-2">
+                <Clock className="w-4 h-4 text-[#C52031] shrink-0" />
                 Live Kitchen Progress
               </h3>
-              <span className="text-[11px] font-medium text-[#047857] bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full flex items-center gap-1.5">
+              <span className="text-[11px] font-medium text-[#047857] bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full flex items-center gap-1.5 shrink-0">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#047857] animate-ping" />
                 Live Sync
               </span>
@@ -463,8 +481,7 @@ export default function CustomerMenuOrderView({
                 const isUpcoming = idx > currentRank;
 
                 return (
-                  <div key={step.key} className="flex items-start gap-3.5 relative">
-                    {/* Vertical connector line */}
+                  <div key={step.key} className="flex items-start gap-3 relative">
                     {idx < TRACKING_STEPS.length - 1 && (
                       <div
                         className={`absolute left-[17px] top-9 bottom-[-14px] w-0.5 ${
@@ -486,7 +503,7 @@ export default function CustomerMenuOrderView({
                     </div>
 
                     <div className="pt-0.5 flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <p
                           className={`font-heading font-semibold text-sm ${
                             isUpcoming ? 'text-[#9CA3AF]' : 'text-[#1F2937]'
@@ -510,55 +527,52 @@ export default function CustomerMenuOrderView({
             </div>
           </section>
 
-          {/* Payment Options Section (UPI App Deep Link + Scannable Dynamic QR + Notify Counter) */}
-          <section className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 shadow-xs space-y-4">
+          {/* Payment Options Section */}
+          <section className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <div>
-                <h3 className="font-heading font-bold text-sm text-[#1F2937] uppercase tracking-wider flex items-center gap-2">
-                  <QrCode className="w-4 h-4 text-[#C52031]" />
+              <div className="min-w-0">
+                <h3 className="font-heading font-bold text-xs sm:text-sm text-[#1F2937] uppercase tracking-wider flex items-center gap-2">
+                  <QrCode className="w-4 h-4 text-[#C52031] shrink-0" />
                   Payment Options
                 </h3>
-                <p className="text-xs text-[#6B7280] mt-0.5">
-                  Selected mode:{' '}
-                  <strong className="text-[#1F2937]">{activeOrderView.paymentPreference}</strong>
+                <p className="text-xs text-[#6B7280] mt-0.5 truncate">
+                  Mode: <strong className="text-[#1F2937]">{activeOrderView.paymentPreference}</strong>
                 </p>
               </div>
-              <span className="font-heading font-bold text-lg text-[#C52031]">
+              <span className="font-heading font-bold text-base sm:text-lg text-[#C52031] shrink-0">
                 ₹{activeOrderView.totalAmount.toFixed(2)}
               </span>
             </div>
 
             {isBilled ? (
-              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center gap-3 text-emerald-900 text-sm font-medium">
+              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center gap-3 text-emerald-900 text-xs sm:text-sm font-medium">
                 <ShieldCheck className="w-5 h-5 text-[#047857] shrink-0" />
                 <span>Your bill has been marked as settled by the counter. Visit again soon!</span>
               </div>
             ) : isPaidMarked ? (
-              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center gap-3 text-emerald-900 text-sm">
+              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center gap-3 text-emerald-900 text-xs sm:text-sm">
                 <CheckCircle2 className="w-5 h-5 text-[#047857] shrink-0" />
                 <div>
                   <p className="font-bold">Payment Notification Sent to Counter</p>
                   <p className="text-xs text-emerald-800">
-                    Staff can now see your UPI payment confirmation for Table #{tableNumber}.
+                    Staff can now see your UPI payment confirmation for Table #{normalizedTable}.
                   </p>
                 </div>
               </div>
             ) : effectiveUpiId ? (
-              <div className="space-y-4">
-                {/* Mobile Direct UPI App Deep Link */}
+              <div className="space-y-3.5">
                 {upiPaymentUri && (
                   <a
                     href={upiPaymentUri}
-                    className="w-full flex items-center justify-center gap-2.5 py-3.5 px-4 rounded-xl bg-[#C52031] hover:bg-[#A91B2A] text-white font-heading font-bold text-sm shadow-sm transition-colors"
+                    className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#C52031] hover:bg-[#A91B2A] text-white font-heading font-bold text-xs sm:text-sm shadow-sm transition-colors text-center"
                   >
-                    <Smartphone className="w-4 h-4" />
-                    Pay ₹{activeOrderView.totalAmount.toFixed(2)} via UPI App (GPay / PhonePe / Paytm)
+                    <Smartphone className="w-4 h-4 shrink-0" />
+                    <span>Pay ₹{activeOrderView.totalAmount.toFixed(2)} via UPI App</span>
                   </a>
                 )}
 
-                {/* Dynamic Amount-Filled QR + UPI Copy Strip */}
-                <div className="bg-[#F5F6F8] border border-[#E5E7EB] rounded-2xl p-4 flex flex-col sm:flex-row items-center gap-4">
-                  <div className="bg-[#FFFFFF] p-2.5 rounded-xl border border-[#E5E7EB] shadow-xs shrink-0">
+                <div className="bg-[#F5F6F8] border border-[#E5E7EB] rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row items-center gap-4">
+                  <div className="bg-[#FFFFFF] p-2.5 rounded-xl border border-[#E5E7EB] shadow-sm shrink-0">
                     {upiQrDataUrl ? (
                       <img
                         src={upiQrDataUrl}
@@ -571,16 +585,16 @@ export default function CustomerMenuOrderView({
                       </div>
                     )}
                   </div>
-                  <div className="flex-1 text-center sm:text-left space-y-2 min-w-0">
+                  <div className="flex-1 w-full text-center sm:text-left space-y-2 min-w-0">
                     <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[#047857] text-[11px] font-bold">
-                      <Check className="w-3 h-3" />
-                      Amount ₹{activeOrderView.totalAmount.toFixed(2)} pre-filled on scan
+                      <Check className="w-3 h-3 shrink-0" />
+                      ₹{activeOrderView.totalAmount.toFixed(2)} pre-filled on scan
                     </div>
                     <p className="text-xs text-[#4B5563]">
-                      Scan with any UPI app to auto-fill exact bill amount, or pay via cash/UPI at the counter after your meal.
+                      Scan via any UPI app (GPay / PhonePe / Paytm) or pay at the counter after dining.
                     </p>
                     <div className="flex items-center justify-center sm:justify-start gap-2 pt-1">
-                      <code className="text-xs bg-[#FFFFFF] border border-[#E5E7EB] px-2.5 py-1.5 rounded-lg text-[#1F2937] font-mono truncate max-w-[200px]">
+                      <code className="text-xs bg-[#FFFFFF] border border-[#E5E7EB] px-2.5 py-1.5 rounded-lg text-[#1F2937] font-mono truncate max-w-[180px] sm:max-w-[220px]">
                         {effectiveUpiId}
                       </code>
                       <button
@@ -595,19 +609,18 @@ export default function CustomerMenuOrderView({
                   </div>
                 </div>
 
-                {/* Notify Counter Button after paying */}
                 <button
                   type="button"
                   onClick={handleNotifyCounterPaid}
                   disabled={markingPaid}
-                  className="w-full py-3 px-4 rounded-xl bg-[#1D2530] hover:bg-[#0C1620] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+                  className="w-full py-3 px-4 rounded-xl bg-[#1D2530] hover:bg-[#0C1620] text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
                 >
-                  <Bell className="w-4 h-4" />
-                  {markingPaid ? 'Notifying Counter...' : 'I Have Paid via UPI (Notify Counter)'}
+                  <Bell className="w-4 h-4 shrink-0" />
+                  <span>{markingPaid ? 'Notifying Counter...' : 'I Have Paid via UPI (Notify Counter)'}</span>
                 </button>
               </div>
             ) : (
-              <div className="p-3.5 rounded-xl bg-[#F5F6F8] border border-[#E5E7EB] flex items-center gap-3 text-sm text-[#4B5563]">
+              <div className="p-3.5 rounded-xl bg-[#F5F6F8] border border-[#E5E7EB] flex items-center gap-3 text-xs sm:text-sm text-[#4B5563]">
                 <Store className="w-5 h-5 text-[#C52031] shrink-0" />
                 <span>
                   Please pay <strong className="text-[#1F2937]">₹{activeOrderView.totalAmount.toFixed(2)}</strong> at the counter via Cash, Card, or UPI.
@@ -616,22 +629,22 @@ export default function CustomerMenuOrderView({
             )}
           </section>
 
-          {/* Order Items Summary Card */}
-          <section className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-5 shadow-xs">
-            <h3 className="font-heading font-bold text-sm text-[#1F2937] uppercase tracking-wider mb-3">
+          {/* Order Items Summary */}
+          <section className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-4 sm:p-5 shadow-sm">
+            <h3 className="font-heading font-bold text-xs sm:text-sm text-[#1F2937] uppercase tracking-wider mb-3">
               Ordered Items ({activeOrderView.items.reduce((s, i) => s + Number(i.quantity || 1), 0)})
             </h3>
             <div className="divide-y divide-[#E5E7EB]">
               {activeOrderView.items.map((item, idx) => (
-                <div key={`${item.id || item.name}-${idx}`} className="py-2.5 flex items-center justify-between text-sm">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="px-2 py-0.5 rounded-md bg-[#F5F6F8] border border-[#E5E7EB] font-bold text-xs text-[#1D2530]">
+                <div key={`${item.id || item.name}-${idx}`} className="py-2.5 flex items-center justify-between gap-2 text-xs sm:text-sm">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="px-2 py-0.5 rounded-md bg-[#F5F6F8] border border-[#E5E7EB] font-bold text-xs text-[#1D2530] shrink-0">
                       {item.quantity}x
                     </span>
                     <span className="font-medium text-[#1F2937] truncate">{item.name}</span>
                   </div>
                   <span className="font-heading font-semibold text-[#1F2937] shrink-0">
-                    ₹{(Number(item.price || 0) * Number(item.quantity || 1)).toFixed(2)}
+                    ₹{(Number(item.price ?? item.sellingPrice ?? 0) * Number(item.quantity || 1)).toFixed(2)}
                   </span>
                 </div>
               ))}
@@ -644,7 +657,6 @@ export default function CustomerMenuOrderView({
             )}
           </section>
 
-          {/* Bottom Actions */}
           <div className="flex flex-col sm:flex-row gap-3 pt-1">
             <button
               type="button"
@@ -652,7 +664,7 @@ export default function CustomerMenuOrderView({
                 setJustSubmitted(false);
                 setShowTrackerScreen(false);
               }}
-              className="flex-1 py-3 px-4 rounded-xl bg-[#FFFFFF] hover:bg-[#F5F6F8] border border-[#E5E7EB] text-[#1D2530] font-heading font-semibold text-sm flex items-center justify-center gap-2 shadow-xs"
+              className="flex-1 py-3 px-4 rounded-xl bg-[#FFFFFF] hover:bg-[#F5F6F8] border border-[#E5E7EB] text-[#1D2530] font-heading font-semibold text-sm flex items-center justify-center gap-2 shadow-sm"
             >
               <Plus className="w-4 h-4 text-[#C52031]" />
               Order More Items
@@ -661,7 +673,7 @@ export default function CustomerMenuOrderView({
               <button
                 type="button"
                 onClick={handleClearTrackerAndBrowse}
-                className="flex-1 py-3 px-4 rounded-xl bg-[#C52031] hover:bg-[#A91B2A] text-white font-heading font-semibold text-sm flex items-center justify-center gap-2 shadow-xs"
+                className="flex-1 py-3 px-4 rounded-xl bg-[#C52031] hover:bg-[#A91B2A] text-white font-heading font-semibold text-sm flex items-center justify-center gap-2 shadow-sm"
               >
                 Start Fresh Order
               </button>
@@ -673,45 +685,46 @@ export default function CustomerMenuOrderView({
   }
 
   // ============================================================================
-  // CUSTOMER DIGITAL MENU VIEW (CLEAN LIGHT POS THEME)
+  // CUSTOMER DIGITAL MENU VIEW (MOBILE-FIRST RESPONSIVE LIGHT POS THEME)
   // ============================================================================
   return (
-    <div className="min-h-screen bg-[#F3F4F6] text-[#1F2937] pb-28 selection:bg-[#FDF5F6] selection:text-[#C52031]">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#F3F4F6] text-[#1F2937] pb-28 selection:bg-[#FDF5F6] selection:text-[#C52031]">
       {/* Sticky Top Header */}
-      <header className="sticky top-0 z-30 bg-[#FFFFFF] border-b border-[#E5E7EB] shadow-xs">
-        <div className="max-w-5xl mx-auto px-4 pt-3 pb-3 space-y-3">
+      <header className="sticky top-0 z-30 bg-[#FFFFFF] border-b border-[#E5E7EB] shadow-sm">
+        <div className="max-w-5xl mx-auto px-3 sm:px-4 pt-3 pb-2.5 space-y-2.5">
           {/* Brand Row */}
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-[#C52031] text-white flex items-center justify-center shadow-xs shrink-0">
-                <UtensilsCrossed className="w-5 h-5" />
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#C52031] text-white flex items-center justify-center shadow-sm shrink-0">
+                <UtensilsCrossed className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
               <div className="min-w-0">
-                <h1 className="font-heading font-bold text-lg text-[#1F2937] leading-tight truncate">
+                <h1 className="font-heading font-bold text-base sm:text-lg text-[#1F2937] leading-tight truncate">
                   {cafeName}
                 </h1>
-                <div className="flex items-center gap-2 text-xs text-[#6B7280]">
-                  <span className="inline-flex items-center gap-1 font-semibold text-[#C52031]">
-                    Table #{tableNumber}
+                <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-[#6B7280] truncate">
+                  <span className="font-bold text-[#C52031] shrink-0">
+                    Table #{normalizedTable}
                   </span>
                   <span>•</span>
-                  <span>Dine-In Digital Menu</span>
+                  <span className="truncate">Digital Menu</span>
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              {/* View Toggle */}
-              <div className="hidden sm:flex items-center bg-[#F5F6F8] border border-[#E5E7EB] rounded-xl p-0.5">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              {/* View Toggle (Visible on Mobile & Desktop) */}
+              <div className="flex items-center bg-[#F5F6F8] border border-[#E5E7EB] rounded-xl p-0.5">
                 <button
                   type="button"
                   onClick={() => setViewMode('grid')}
                   className={`p-1.5 rounded-lg transition-colors ${
                     viewMode === 'grid'
-                      ? 'bg-[#FFFFFF] text-[#C52031] shadow-xs'
+                      ? 'bg-[#FFFFFF] text-[#C52031] shadow-sm'
                       : 'text-[#6B7280] hover:text-[#1F2937]'
                   }`}
                   title="Grid View"
+                  aria-label="Grid View"
                 >
                   <LayoutGrid className="w-4 h-4" />
                 </button>
@@ -720,10 +733,11 @@ export default function CustomerMenuOrderView({
                   onClick={() => setViewMode('list')}
                   className={`p-1.5 rounded-lg transition-colors ${
                     viewMode === 'list'
-                      ? 'bg-[#FFFFFF] text-[#C52031] shadow-xs'
+                      ? 'bg-[#FFFFFF] text-[#C52031] shadow-sm'
                       : 'text-[#6B7280] hover:text-[#1F2937]'
                   }`}
                   title="List View"
+                  aria-label="List View"
                 >
                   <List className="w-4 h-4" />
                 </button>
@@ -733,24 +747,24 @@ export default function CustomerMenuOrderView({
                 <button
                   type="button"
                   onClick={onSwitchToAdmin}
-                  className="px-2.5 py-1.5 rounded-xl bg-[#F5F6F8] hover:bg-[#E5E7EB]/60 border border-[#E5E7EB] text-xs font-semibold text-[#4B5563]"
+                  className="px-2.5 py-1.5 rounded-xl bg-[#F5F6F8] hover:bg-[#E5E7EB]/60 border border-[#E5E7EB] text-[11px] sm:text-xs font-semibold text-[#4B5563] shrink-0"
                 >
-                  Staff POS
+                  Staff
                 </button>
               )}
             </div>
           </div>
 
-          {/* Search + Veg Filter Row */}
+          {/* Search + Pure Veg Filter */}
           <div className="flex items-center gap-2">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-[#6B7280] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search dishes, drinks, combos..."
-                className="w-full pl-10 pr-8 py-2.5 rounded-xl bg-[#F5F6F8] border border-[#E5E7EB] focus:border-[#C52031] focus:bg-[#FFFFFF] focus:outline-none text-sm text-[#1F2937] placeholder:text-[#9CA3AF] transition-colors"
+                placeholder="Search dishes, drinks..."
+                className="w-full pl-9 pr-8 py-2 rounded-xl bg-[#F5F6F8] border border-[#E5E7EB] focus:border-[#C52031] focus:bg-[#FFFFFF] focus:outline-none text-xs sm:text-sm text-[#1F2937] placeholder:text-[#9CA3AF] transition-colors"
               />
               {searchQuery && (
                 <button
@@ -766,21 +780,21 @@ export default function CustomerMenuOrderView({
             <button
               type="button"
               onClick={() => setVegOnly((v) => !v)}
-              className={`px-3 py-2.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 shrink-0 transition-colors ${
+              className={`px-2.5 sm:px-3 py-2 rounded-xl border text-[11px] sm:text-xs font-bold flex items-center gap-1.5 shrink-0 transition-colors ${
                 vegOnly
                   ? 'bg-emerald-50 border-[#047857] text-[#047857]'
                   : 'bg-[#FFFFFF] border-[#E5E7EB] text-[#4B5563] hover:border-[#047857]/50'
               }`}
             >
-              <span className="w-3.5 h-3.5 rounded-[3px] border border-[#047857] flex items-center justify-center bg-white">
+              <span className="w-3.5 h-3.5 rounded-[3px] border border-[#047857] flex items-center justify-center bg-white shrink-0">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#047857]" />
               </span>
-              Pure Veg
+              <span>Veg</span>
             </button>
           </div>
 
           {/* Horizontal Scrollable Categories Strip */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-0.5 no-scrollbar">
+          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-0.5 no-scrollbar">
             {categories.map((cat) => {
               const isActive = selectedCategory === cat;
               return (
@@ -788,9 +802,9 @@ export default function CustomerMenuOrderView({
                   key={cat}
                   type="button"
                   onClick={() => setSelectedCategory(cat)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all shrink-0 ${
+                  className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all shrink-0 ${
                     isActive
-                      ? 'bg-[#C52031] text-white shadow-xs'
+                      ? 'bg-[#C52031] text-white shadow-sm'
                       : 'bg-[#F5F6F8] text-[#4B5563] border border-[#E5E7EB] hover:border-[#C52031]/40 hover:text-[#1F2937]'
                   }`}
                 >
@@ -802,8 +816,8 @@ export default function CustomerMenuOrderView({
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-4 pt-4 space-y-4">
-        {/* Live Active Order Pill Banner (when user already placed an order on this table) */}
+      <main className="max-w-5xl mx-auto px-3 sm:px-4 pt-3.5 space-y-3.5">
+        {/* Live Active Order Banner */}
         {activeOrderView && (
           <div
             onClick={() => setShowTrackerScreen(true)}
@@ -812,51 +826,157 @@ export default function CustomerMenuOrderView({
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') setShowTrackerScreen(true);
             }}
-            className="w-full bg-[#1D2530] hover:bg-[#0C1620] text-white rounded-2xl p-3.5 px-4 flex items-center justify-between gap-3 shadow-sm cursor-pointer transition-colors"
+            className="w-full bg-[#1D2530] hover:bg-[#0C1620] text-white rounded-2xl p-3 px-3.5 flex items-center justify-between gap-2.5 shadow-sm cursor-pointer transition-colors"
           >
-            <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-[#C52031] flex items-center justify-center shrink-0">
-                <ChefHat className="w-5 h-5 text-white" />
+                <ChefHat className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
               </div>
               <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                  <p className="font-heading font-bold text-sm truncate">
-                    Live Order: {currentStepInfo.label}
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                  <p className="font-heading font-bold text-xs sm:text-sm truncate">
+                    {currentStepInfo.label}
                   </p>
                 </div>
-                <p className="text-xs text-slate-300 truncate">
-                  ₹{activeOrderView.totalAmount.toFixed(2)} • Tap to track kitchen progress or pay via UPI
+                <p className="text-[11px] sm:text-xs text-slate-300 truncate">
+                  ₹{activeOrderView.totalAmount.toFixed(0)} • Tap to track & pay
                 </p>
               </div>
             </div>
-            <span className="px-3 py-1.5 rounded-xl bg-[#C52031] text-white text-xs font-bold flex items-center gap-1 shrink-0">
-              Track / Pay
+            <span className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#C52031] text-white text-[11px] sm:text-xs font-bold flex items-center gap-1 shrink-0">
+              Track
               <ChevronRight className="w-3.5 h-3.5" />
             </span>
           </div>
         )}
 
-        {/* Menu Grid / List */}
+        {/* Menu Grid (2-col on mobile!) / List */}
         {filteredItems.length === 0 ? (
-          <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-10 text-center space-y-2">
+          <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl p-8 sm:p-10 text-center space-y-2">
             <UtensilsCrossed className="w-10 h-10 text-[#9CA3AF] mx-auto" />
             <p className="font-heading font-semibold text-[#1F2937]">No items match your filter</p>
             <p className="text-xs text-[#6B7280]">Try clearing the search bar or switching categories.</p>
           </div>
-        ) : (
-          <div
-            className={
-              viewMode === 'grid'
-                ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5'
-                : 'flex flex-col gap-3'
-            }
-          >
+        ) : viewMode === 'grid' ? (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
             {filteredItems.map((item) => {
               const isVeg = isItemVeg(item);
-              const stockInfo = checkItemStock ? checkItemStock(item, inventoryItems) : { inStock: true };
-              const inStock = stockInfo?.inStock !== false && item.available !== false;
+              const stockInfo = checkItemStock ? checkItemStock(item, inventoryItems) : { isOutOfStock: false };
+              const inStock = item.isAvailable !== false && !stockInfo?.isOutOfStock;
               const qty = cart[item.id]?.quantity || 0;
+              const price = getItemPrice(item);
+              const imageUrl = getItemImageUrl(item);
+
+              return (
+                <article
+                  key={item.id}
+                  className={`bg-[#FFFFFF] border border-[#E5E7EB] border-t-[3px] ${
+                    isVeg ? 'border-t-[#047857]' : 'border-t-[#C52031]'
+                  } rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-shadow flex flex-col ${
+                    !inStock ? 'opacity-65' : ''
+                  }`}
+                >
+                  {/* Top Image */}
+                  <button
+                    type="button"
+                    onClick={() => setPreviewItem(item)}
+                    className="relative w-full h-28 sm:h-36 bg-[#F5F6F8] overflow-hidden shrink-0 focus:outline-none"
+                  >
+                    <img
+                      src={imageUrl}
+                      alt={item.name}
+                      onError={(e) => {
+                        e.currentTarget.src = DEFAULT_FOOD_IMAGE;
+                      }}
+                      className="w-full h-full object-cover"
+                    />
+                    <span
+                      className={`absolute top-2 left-2 w-4 h-4 rounded-[3px] border bg-white/95 flex items-center justify-center shadow-sm ${
+                        isVeg ? 'border-[#047857]' : 'border-[#C52031]'
+                      }`}
+                      title={isVeg ? 'Vegetarian' : 'Non-Vegetarian'}
+                    >
+                      <span
+                        className={`w-2 h-2 rounded-full ${
+                          isVeg ? 'bg-[#047857]' : 'bg-[#C52031]'
+                        }`}
+                      />
+                    </span>
+                    {!inStock && (
+                      <span className="absolute inset-0 bg-black/45 flex items-center justify-center text-white text-[11px] font-bold uppercase tracking-wider">
+                        Sold Out
+                      </span>
+                    )}
+                  </button>
+
+                  {/* Body */}
+                  <div className="p-2.5 sm:p-3 flex-1 flex flex-col justify-between gap-2 min-w-0">
+                    <div className="min-w-0">
+                      {item.category && (
+                        <span className="inline-block text-[10px] font-semibold text-[#6B7280] bg-[#F5F6F8] px-1.5 py-0.5 rounded-md mb-1 truncate max-w-full">
+                          {item.category}
+                        </span>
+                      )}
+                      <h3 className="font-heading font-semibold text-xs sm:text-sm text-[#1F2937] leading-snug line-clamp-2">
+                        {item.name}
+                      </h3>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-1.5 pt-1">
+                      <span className="font-heading font-bold text-sm sm:text-base text-[#1F2937] shrink-0">
+                        ₹{price.toFixed(0)}
+                      </span>
+
+                      {!inStock ? (
+                        <span className="text-[10px] font-bold text-[#6B7280] bg-[#F5F6F8] border border-[#E5E7EB] px-2 py-1 rounded-lg">
+                          Unavailable
+                        </span>
+                      ) : qty === 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => updateCartQuantity(item, 1)}
+                          className="px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-xl bg-[#FDF5F6] hover:bg-[#C52031] text-[#C52031] hover:text-white border border-[#F5C6CB] hover:border-[#C52031] font-heading font-bold text-[11px] sm:text-xs transition-colors shrink-0"
+                        >
+                          ADD +
+                        </button>
+                      ) : (
+                        <div className="flex items-center bg-[#C52031] text-white rounded-xl overflow-hidden shadow-sm shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => updateCartQuantity(item, -1)}
+                            className="px-2 py-1 hover:bg-[#A91B2A] transition-colors"
+                            aria-label="Decrease quantity"
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <span className="px-1.5 font-heading font-bold text-xs min-w-[18px] text-center">
+                            {qty}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => updateCartQuantity(item, 1)}
+                            className="px-2 py-1 hover:bg-[#A91B2A] transition-colors"
+                            aria-label="Increase quantity"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2.5 sm:gap-3">
+            {filteredItems.map((item) => {
+              const isVeg = isItemVeg(item);
+              const stockInfo = checkItemStock ? checkItemStock(item, inventoryItems) : { isOutOfStock: false };
+              const inStock = item.isAvailable !== false && !stockInfo?.isOutOfStock;
+              const qty = cart[item.id]?.quantity || 0;
+              const price = getItemPrice(item);
               const imageUrl = getItemImageUrl(item);
 
               return (
@@ -864,15 +984,14 @@ export default function CustomerMenuOrderView({
                   key={item.id}
                   className={`bg-[#FFFFFF] border border-[#E5E7EB] border-l-[3.5px] ${
                     isVeg ? 'border-l-[#047857]' : 'border-l-[#C52031]'
-                  } rounded-2xl p-3.5 shadow-xs hover:shadow-sm transition-shadow flex gap-3.5 items-center ${
-                    !inStock ? 'opacity-60' : ''
+                  } rounded-2xl p-2.5 sm:p-3.5 shadow-sm flex gap-3 items-center ${
+                    !inStock ? 'opacity-65' : ''
                   }`}
                 >
-                  {/* Item Image */}
                   <button
                     type="button"
                     onClick={() => setPreviewItem(item)}
-                    className="w-22 h-22 sm:w-24 sm:h-24 rounded-xl overflow-hidden bg-[#F5F6F8] border border-[#E5E7EB] shrink-0 focus:outline-none"
+                    className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden bg-[#F5F6F8] border border-[#E5E7EB] shrink-0 focus:outline-none"
                   >
                     <img
                       src={imageUrl}
@@ -884,16 +1003,13 @@ export default function CustomerMenuOrderView({
                     />
                   </button>
 
-                  {/* Item Details */}
-                  <div className="flex-1 min-w-0 flex flex-col justify-between h-full">
+                  <div className="flex-1 min-w-0 flex flex-col justify-between">
                     <div>
                       <div className="flex items-center gap-1.5 mb-1">
-                        {/* Veg / Non-Veg Symbol */}
                         <span
                           className={`w-3.5 h-3.5 rounded-[3px] border flex items-center justify-center shrink-0 ${
                             isVeg ? 'border-[#047857]' : 'border-[#C52031]'
                           }`}
-                          title={isVeg ? 'Vegetarian' : 'Non-Vegetarian'}
                         >
                           <span
                             className={`w-1.5 h-1.5 rounded-full ${
@@ -911,7 +1027,6 @@ export default function CustomerMenuOrderView({
                       <h3 className="font-heading font-semibold text-sm text-[#1F2937] leading-snug line-clamp-2">
                         {item.name}
                       </h3>
-
                       {item.description && (
                         <p className="text-xs text-[#6B7280] mt-0.5 line-clamp-1">
                           {item.description}
@@ -919,9 +1034,9 @@ export default function CustomerMenuOrderView({
                       )}
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 mt-2.5">
-                      <span className="font-heading font-bold text-base text-[#1F2937]">
-                        ₹{Number(item.price || 0).toFixed(0)}
+                    <div className="flex items-center justify-between gap-2 mt-2">
+                      <span className="font-heading font-bold text-sm sm:text-base text-[#1F2937]">
+                        ₹{price.toFixed(0)}
                       </span>
 
                       {!inStock ? (
@@ -932,12 +1047,12 @@ export default function CustomerMenuOrderView({
                         <button
                           type="button"
                           onClick={() => updateCartQuantity(item, 1)}
-                          className="px-4 py-1.5 rounded-xl bg-[#FDF5F6] hover:bg-[#C52031] text-[#C52031] hover:text-white border border-[#F5C6CB] hover:border-[#C52031] font-heading font-bold text-xs transition-colors"
+                          className="px-3.5 py-1.5 rounded-xl bg-[#FDF5F6] hover:bg-[#C52031] text-[#C52031] hover:text-white border border-[#F5C6CB] hover:border-[#C52031] font-heading font-bold text-xs transition-colors"
                         >
                           ADD +
                         </button>
                       ) : (
-                        <div className="flex items-center bg-[#C52031] text-white rounded-xl overflow-hidden shadow-xs">
+                        <div className="flex items-center bg-[#C52031] text-white rounded-xl overflow-hidden shadow-sm">
                           <button
                             type="button"
                             onClick={() => updateCartQuantity(item, -1)}
@@ -970,17 +1085,17 @@ export default function CustomerMenuOrderView({
 
       {/* Bottom Sticky Cart Bar */}
       {cartCount > 0 && (
-        <div className="fixed bottom-4 left-0 right-0 z-40 px-4">
-          <div className="max-w-2xl mx-auto bg-[#1D2530] text-white rounded-2xl p-3 px-4 shadow-xl border border-[#374151] flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-[#C52031] flex items-center justify-center shrink-0">
-                <ShoppingBag className="w-5 h-5 text-white" />
+        <div className="fixed bottom-3 left-0 right-0 z-40 px-3 sm:px-4">
+          <div className="max-w-2xl mx-auto bg-[#1D2530] text-white rounded-2xl p-2.5 sm:p-3 px-3.5 sm:px-4 shadow-xl border border-[#374151] flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#C52031] flex items-center justify-center shrink-0">
+                <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
               </div>
               <div className="min-w-0">
-                <p className="text-xs text-slate-300 font-medium">
-                  {cartCount} {cartCount === 1 ? 'Item' : 'Items'} in Cart • Table #{tableNumber}
+                <p className="text-[11px] sm:text-xs text-slate-300 font-medium truncate">
+                  {cartCount} {cartCount === 1 ? 'Item' : 'Items'} • Table #{normalizedTable}
                 </p>
-                <p className="font-heading font-bold text-base text-white">
+                <p className="font-heading font-bold text-sm sm:text-base text-white">
                   ₹{cartTotal.toFixed(2)}
                 </p>
               </div>
@@ -988,10 +1103,13 @@ export default function CustomerMenuOrderView({
 
             <button
               type="button"
-              onClick={() => setShowCartModal(true)}
-              className="px-4 py-2.5 rounded-xl bg-[#C52031] hover:bg-[#A91B2A] text-white font-heading font-bold text-sm flex items-center gap-1.5 shrink-0 transition-colors"
+              onClick={() => {
+                setSubmitError('');
+                setShowCartModal(true);
+              }}
+              className="px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-[#C52031] hover:bg-[#A91B2A] text-white font-heading font-bold text-xs sm:text-sm flex items-center gap-1 shrink-0 transition-colors"
             >
-              Review & Order
+              <span>Review & Order</span>
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
@@ -1000,16 +1118,15 @@ export default function CustomerMenuOrderView({
 
       {/* Cart Review & Checkout Modal */}
       {showCartModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-[#FFFFFF] w-full max-w-lg rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[90vh] flex flex-col overflow-hidden">
-            {/* Modal Header */}
-            <div className="px-5 py-4 border-b border-[#E5E7EB] flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-[#FFFFFF] w-full max-w-lg rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[92vh] flex flex-col overflow-hidden">
+            <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-[#E5E7EB] flex items-center justify-between">
               <div>
-                <h2 className="font-heading font-bold text-lg text-[#1F2937]">
+                <h2 className="font-heading font-bold text-base sm:text-lg text-[#1F2937]">
                   Review Your Order
                 </h2>
                 <p className="text-xs text-[#6B7280]">
-                  {cafeName} • Table #{tableNumber}
+                  {cafeName} • Table #{normalizedTable}
                 </p>
               </div>
               <button
@@ -1021,47 +1138,54 @@ export default function CustomerMenuOrderView({
               </button>
             </div>
 
-            {/* Modal Body */}
-            <div className="p-5 overflow-y-auto space-y-4">
-              {/* Items */}
-              <div className="divide-y divide-[#E5E7EB] border border-[#E5E7EB] rounded-2xl px-3.5 bg-[#FFFFFF]">
-                {cartEntries.map(({ item, quantity }) => (
-                  <div key={item.id} className="py-3 flex items-center justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      <p className="font-heading font-semibold text-sm text-[#1F2937] truncate">
-                        {item.name}
-                      </p>
-                      <p className="text-xs text-[#6B7280]">
-                        ₹{Number(item.price || 0).toFixed(2)} each
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-3 shrink-0">
-                      <div className="flex items-center bg-[#FDF5F6] border border-[#F5C6CB] text-[#C52031] rounded-xl overflow-hidden">
-                        <button
-                          type="button"
-                          onClick={() => updateCartQuantity(item, -1)}
-                          className="px-2 py-1 hover:bg-[#C52031] hover:text-white transition-colors"
-                        >
-                          <Minus className="w-3.5 h-3.5" />
-                        </button>
-                        <span className="px-2 font-heading font-bold text-xs">{quantity}</span>
-                        <button
-                          type="button"
-                          onClick={() => updateCartQuantity(item, 1)}
-                          className="px-2 py-1 hover:bg-[#C52031] hover:text-white transition-colors"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                        </button>
+            <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
+              {submitError && (
+                <div className="p-3 rounded-xl bg-[#FDF5F6] border border-[#F5C6CB] text-[#C52031] text-xs flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{submitError}</span>
+                </div>
+              )}
+
+              <div className="divide-y divide-[#E5E7EB] border border-[#E5E7EB] rounded-2xl px-3 bg-[#FFFFFF]">
+                {cartEntries.map(({ item, quantity }) => {
+                  const unitPrice = getItemPrice(item);
+                  return (
+                    <div key={item.id} className="py-2.5 flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="font-heading font-semibold text-xs sm:text-sm text-[#1F2937] truncate">
+                          {item.name}
+                        </p>
+                        <p className="text-[11px] sm:text-xs text-[#6B7280]">
+                          ₹{unitPrice.toFixed(0)} each
+                        </p>
                       </div>
-                      <span className="font-heading font-bold text-sm text-[#1F2937] w-16 text-right">
-                        ₹{(Number(item.price || 0) * quantity).toFixed(0)}
-                      </span>
+                      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+                        <div className="flex items-center bg-[#FDF5F6] border border-[#F5C6CB] text-[#C52031] rounded-xl overflow-hidden">
+                          <button
+                            type="button"
+                            onClick={() => updateCartQuantity(item, -1)}
+                            className="px-2 py-1 hover:bg-[#C52031] hover:text-white transition-colors"
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <span className="px-2 font-heading font-bold text-xs">{quantity}</span>
+                          <button
+                            type="button"
+                            onClick={() => updateCartQuantity(item, 1)}
+                            className="px-2 py-1 hover:bg-[#C52031] hover:text-white transition-colors"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        </div>
+                        <span className="font-heading font-bold text-xs sm:text-sm text-[#1F2937] w-14 text-right">
+                          ₹{(unitPrice * quantity).toFixed(0)}
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
-              {/* Customer Name & Cooking Notes */}
               <div className="space-y-2.5">
                 <input
                   type="text"
@@ -1074,57 +1198,55 @@ export default function CustomerMenuOrderView({
                   rows={2}
                   value={customerNotes}
                   onChange={(e) => setCustomerNotes(e.target.value)}
-                  placeholder="Cooking instructions? e.g. Less spicy, extra ketchup, no onion..."
+                  placeholder="Cooking instructions? e.g. Less spicy, extra cheese..."
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#F5F6F8] border border-[#E5E7EB] focus:border-[#C52031] focus:bg-[#FFFFFF] focus:outline-none text-sm resize-none"
                 />
               </div>
 
-              {/* Payment Preference */}
               <div className="space-y-2">
-                <p className="text-xs font-bold uppercase tracking-wider text-[#6B7280]">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#6B7280]">
                   Choose Payment Option
                 </p>
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setPaymentPreference('Pay at Counter')}
-                    className={`p-3 rounded-xl border text-left transition-all flex items-start gap-2.5 ${
+                    className={`p-2.5 sm:p-3 rounded-xl border text-left transition-all flex items-start gap-2 ${
                       paymentPreference === 'Pay at Counter'
-                        ? 'bg-[#FDF5F6] border-[#C52031] text-[#C52031] shadow-xs'
+                        ? 'bg-[#FDF5F6] border-[#C52031] text-[#C52031] shadow-sm'
                         : 'bg-[#F5F6F8] border-[#E5E7EB] text-[#4B5563]'
                     }`}
                   >
                     <Store className="w-4 h-4 mt-0.5 shrink-0" />
-                    <div>
+                    <div className="min-w-0">
                       <p className="font-heading font-bold text-xs">Pay at Counter</p>
-                      <p className="text-[11px] opacity-80">Cash / UPI after meal</p>
+                      <p className="text-[10px] sm:text-[11px] opacity-80">Cash / UPI after</p>
                     </div>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setPaymentPreference('Pay Now via UPI')}
-                    className={`p-3 rounded-xl border text-left transition-all flex items-start gap-2.5 ${
+                    className={`p-2.5 sm:p-3 rounded-xl border text-left transition-all flex items-start gap-2 ${
                       paymentPreference === 'Pay Now via UPI'
-                        ? 'bg-[#FDF5F6] border-[#C52031] text-[#C52031] shadow-xs'
+                        ? 'bg-[#FDF5F6] border-[#C52031] text-[#C52031] shadow-sm'
                         : 'bg-[#F5F6F8] border-[#E5E7EB] text-[#4B5563]'
                     }`}
                   >
                     <QrCode className="w-4 h-4 mt-0.5 shrink-0" />
-                    <div>
+                    <div className="min-w-0">
                       <p className="font-heading font-bold text-xs">Pay Now via UPI</p>
-                      <p className="text-[11px] opacity-80">Auto-filled QR / App</p>
+                      <p className="text-[10px] sm:text-[11px] opacity-80">Scan QR / App</p>
                     </div>
                   </button>
                 </div>
               </div>
             </div>
 
-            {/* Modal Footer */}
-            <div className="p-5 border-t border-[#E5E7EB] bg-[#F8FAFC] space-y-3">
+            <div className="p-4 sm:p-5 border-t border-[#E5E7EB] bg-[#F8FAFC] space-y-2.5">
               <div className="flex items-center justify-between text-sm">
                 <span className="text-[#6B7280] font-medium">Order Total</span>
-                <span className="font-heading font-bold text-xl text-[#1F2937]">
+                <span className="font-heading font-bold text-lg sm:text-xl text-[#1F2937]">
                   ₹{cartTotal.toFixed(2)}
                 </span>
               </div>
@@ -1132,7 +1254,7 @@ export default function CustomerMenuOrderView({
                 type="button"
                 onClick={handlePlaceOrder}
                 disabled={isSubmitting || cartEntries.length === 0}
-                className="w-full py-3.5 px-4 rounded-xl bg-[#C52031] hover:bg-[#A91B2A] text-white font-heading font-bold text-sm shadow-sm transition-colors disabled:opacity-60"
+                className="w-full py-3 sm:py-3.5 px-4 rounded-xl bg-[#C52031] hover:bg-[#A91B2A] text-white font-heading font-bold text-sm shadow-sm transition-colors disabled:opacity-60"
               >
                 {isSubmitting
                   ? 'Sending Order to Kitchen...'
@@ -1146,14 +1268,14 @@ export default function CustomerMenuOrderView({
       {/* Dish Photo Preview Modal */}
       {previewItem && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setPreviewItem(null)}
         >
           <div
             className="bg-[#FFFFFF] rounded-3xl max-w-sm w-full overflow-hidden shadow-2xl border border-[#E5E7EB]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="relative h-60 bg-[#F5F6F8]">
+            <div className="relative h-56 sm:h-60 bg-[#F5F6F8]">
               <img
                 src={getItemImageUrl(previewItem)}
                 alt={previewItem.name}
@@ -1175,8 +1297,8 @@ export default function CustomerMenuOrderView({
                 <h3 className="font-heading font-bold text-base text-[#1F2937]">
                   {previewItem.name}
                 </h3>
-                <span className="font-heading font-bold text-base text-[#C52031]">
-                  ₹{Number(previewItem.price || 0).toFixed(0)}
+                <span className="font-heading font-bold text-base text-[#C52031] shrink-0">
+                  ₹{getItemPrice(previewItem).toFixed(0)}
                 </span>
               </div>
               {previewItem.description && (

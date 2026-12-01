@@ -1990,7 +1990,7 @@ export default function App() {
   };
 
   const handleCustomerMarkUpiPaid = (orderId) => {
-    const activeId = currentCafe?.cafeId || 'default';
+    const activeId = getInitialCafeParam() || currentCafe?.cafeId || 'default';
     const updated = diningOrders.map(o => o.id === orderId ? { ...o, paymentPreference: 'UPI Paid (Customer)', _syncPending: true } : o);
     setDiningOrders(updated);
     saveStoredDiningOrders(updated, activeId);
