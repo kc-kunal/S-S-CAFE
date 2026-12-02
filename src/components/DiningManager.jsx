@@ -24,9 +24,14 @@ import {
   Settings2,
   Megaphone,
   AlertCircle,
-  XCircle
+  XCircle,
+  MessageCircle
 } from 'lucide-react';
-import { normalizeReceiptData, printThermalReceiptDirectly } from '../utils/thermalPrinter';
+import {
+  normalizeReceiptData,
+  printThermalReceiptDirectly,
+  buildWhatsAppBillUrl
+} from '../utils/thermalPrinter';
 import { 
   playOrderChime, 
   playDineInOrderAlert, 
@@ -39,6 +44,7 @@ export default function DiningManager({
   diningOrders = [],
   currentCafe,
   onUpdateOrderStatus,
+  onUpdatePaymentStatus,
   onSettleOrderToSales,
   onCancelOrder,
   onDeleteOrder,
@@ -70,6 +76,10 @@ export default function DiningManager({
   const [cancellingOrder, setCancellingOrder] = useState(null);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelReasonError, setCancelReasonError] = useState('');
+
+  // WhatsApp bill phone prompt state (used when customer didn't enter mobile number)
+  const [whatsappOrder, setWhatsappOrder] = useState(null);
+  const [whatsappPhoneInput, setWhatsappPhoneInput] = useState('');
 
   // Generate QR codes for all tables
   useEffect(() => {
@@ -239,6 +249,22 @@ export default function DiningManager({
     setCancellingOrder(null);
     setCancelReason('');
     setCancelReasonError('');
+  };
+
+  const handleTriggerWhatsAppBill = (order, overridePhone = '') => {
+    const phoneDigits = String(overridePhone || order?.customerPhone || '').replace(/[^0-9]/g, '');
+    if (!phoneDigits && !overridePhone) {
+      setWhatsappOrder(order);
+      setWhatsappPhoneInput('');
+      return;
+    }
+    const url = buildWhatsAppBillUrl(order, currentCafe || {}, phoneDigits);
+    if (url) {
+      window.open(url, '_blank', 'noopener,noreferrer');
+      if (showToast) {
+        showToast(`📲 WhatsApp bill opened for Table #${order.tableNumber}!`);
+      }
+    }
   };
 
   // Print all QR cards
@@ -477,6 +503,18 @@ export default function DiningManager({
                 const isBilled = order.status === 'billed';
                 const isCancelled = order.status === 'cancelled';
 
+                const isPaymentConfirmed =
+                  order.paymentVerified === true ||
+                  order.paymentStatus === 'paid' ||
+                  isBilled;
+                const isPaymentCancelled =
+                  !isPaymentConfirmed &&
+                  (order.paymentStatus === 'cancelled' || order.paymentStatus === 'failed');
+                const isPaymentInitiated =
+                  !isPaymentConfirmed &&
+                  !isPaymentCancelled &&
+                  order.paymentStatus === 'initiated';
+
                 return (
                   <div
                     key={order.id}
@@ -517,6 +555,12 @@ export default function DiningManager({
                                   {order.customerName}
                                 </span>
                               )}
+                              {order.customerPhone && (
+                                <span className="text-[10px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md flex items-center gap-0.5">
+                                  <Phone className="w-2.5 h-2.5" />
+                                  {order.customerPhone}
+                                </span>
+                              )}
                             </div>
                             <div className="text-[10px] text-[#6B7280] flex items-center gap-1">
                               <Clock className="w-3 h-3 text-[#6B7280]" />
@@ -540,17 +584,25 @@ export default function DiningManager({
                           }`}>
                             {isCancelled ? '❌ Cancelled' : isPending ? '🔴 New Order' : isPreparing ? '🟡 In Kitchen' : isServed ? '⚫ Served' : '🟢 Billed'}
                           </span>
-                          {order.paymentPreference && !isCancelled && (
+                          {!isCancelled && (
                             <span
                               className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                                order.paymentPreference === 'UPI Paid (Customer)'
+                                isPaymentConfirmed
                                   ? 'bg-emerald-50 text-[#047857] border-emerald-200'
-                                  : order.paymentPreference.includes('UPI')
-                                    ? 'bg-blue-50 text-blue-700 border-blue-200'
-                                    : 'bg-[#F5F6F8] text-[#4B5563] border-[#E5E7EB]'
+                                  : isPaymentCancelled
+                                    ? 'bg-rose-50 text-[#C52031] border-rose-200'
+                                    : isPaymentInitiated
+                                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                      : 'bg-[#F5F6F8] text-[#4B5563] border-[#E5E7EB]'
                               }`}
                             >
-                              {order.paymentPreference}
+                              {isPaymentConfirmed
+                                ? '🟢 Payment Success'
+                                : isPaymentCancelled
+                                  ? '🔴 Payment Cancelled'
+                                  : isPaymentInitiated
+                                    ? '🟡 UPI App Opened'
+                                    : `⏳ ${order.paymentPreference || 'Payment Pending'}`}
                             </span>
                           )}
                         </div>
@@ -642,9 +694,43 @@ export default function DiningManager({
                         )}
                       </div>
 
-                      {/* Quick Print & Cancel Row */}
-                      <div className="flex items-center justify-between pt-1">
-                        <div className="flex items-center gap-1.5">
+                      {/* Staff Payment Verification Row (Visible until payment is confirmed) */}
+                      {!isCancelled && !isPaymentConfirmed && onUpdatePaymentStatus && (
+                        <div className="flex items-center gap-1.5 pb-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdatePaymentStatus(order.id, 'paid', {
+                                paymentMethod: String(order.paymentPreference || '').toLowerCase().includes('upi')
+                                  ? 'Online'
+                                  : 'Cash'
+                              })
+                            }
+                            className="flex-1 py-1.5 px-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                            title="Confirm payment received so staff can Print or WhatsApp bill"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Payment Success</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onUpdatePaymentStatus(order.id, 'cancelled')}
+                            className={`py-1.5 px-2.5 rounded-md text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer border transition-colors ${
+                              isPaymentCancelled
+                                ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                : 'bg-rose-50 hover:bg-rose-100 text-[#C52031] border-rose-200'
+                            }`}
+                            title="Mark payment cancelled / failed"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                            <span>{isPaymentCancelled ? 'Cancelled' : 'Pay Failed'}</span>
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Quick Print, WhatsApp & Cancel Row */}
+                      <div className="flex items-center justify-between pt-1 gap-1.5 flex-wrap">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           {!isCancelled && (
                             <>
                               <button
@@ -656,15 +742,32 @@ export default function DiningManager({
                                 <ChefHat className="w-3 h-3 text-amber-700" />
                                 <span>KOT</span>
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => onOpenReceiptPrinter && onOpenReceiptPrinter(order, 'bill')}
-                                className="px-2 py-0.5 bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer"
-                                title="Print Thermal Bill Slip"
-                              >
-                                <Printer className="w-3 h-3 text-stone-700" />
-                                <span>Bill Slip</span>
-                              </button>
+                              {isPaymentConfirmed ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenReceiptPrinter && onOpenReceiptPrinter(order, 'bill')}
+                                    className="px-2 py-0.5 bg-stone-900 hover:bg-stone-800 text-white border border-stone-900 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                                    title="Print Thermal Bill Slip"
+                                  >
+                                    <Printer className="w-3 h-3" />
+                                    <span>Print Bill</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleTriggerWhatsAppBill(order)}
+                                    className="px-2 py-0.5 bg-emerald-600 hover:bg-emerald-700 text-white border border-emerald-600 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                                    title="Send Bill to Customer on WhatsApp"
+                                  >
+                                    <MessageCircle className="w-3 h-3" />
+                                    <span>WhatsApp Bill</span>
+                                  </button>
+                                </>
+                              ) : (
+                                <span className="text-[10px] font-semibold text-stone-400 italic">
+                                  Confirm payment to Print / WhatsApp
+                                </span>
+                              )}
                             </>
                           )}
                         </div>
@@ -1179,6 +1282,82 @@ export default function DiningManager({
                 className="px-4 py-2.5 rounded-xl bg-[#C52031] hover:bg-[#A91B2A] text-white text-xs font-bold shadow-sm cursor-pointer"
               >
                 Confirm Cancel & Notify Customer
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* WhatsApp Customer Phone Prompt Modal (when customer didn't enter number) */}
+      {whatsappOrder && (
+        <div className="fixed inset-0 z-50 bg-stone-950/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-5 sm:p-6 border border-[#E5E7EB] shadow-2xl space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
+                  <MessageCircle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm sm:text-base font-bold text-[#1F2937]">Send Bill on WhatsApp</h3>
+                  <p className="text-xs text-[#6B7280]">
+                    Table #{whatsappOrder.tableNumber} • ₹{whatsappOrder.totalAmount}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWhatsappOrder(null)}
+                className="w-8 h-8 rounded-full bg-[#F5F6F8] hover:bg-[#E5E7EB] text-[#6B7280] flex items-center justify-center text-xs font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-[#1F2937] block">
+                Customer WhatsApp Number:
+              </label>
+              <input
+                type="tel"
+                inputMode="numeric"
+                value={whatsappPhoneInput}
+                onChange={(e) => setWhatsappPhoneInput(e.target.value)}
+                placeholder="10-digit mobile number (e.g. 9876543210)"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F5F6F8] border border-[#E5E7EB] focus:border-emerald-600 focus:bg-white focus:outline-none text-sm text-[#1F2937]"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const orderRef = whatsappOrder;
+                  setWhatsappOrder(null);
+                  const url = buildWhatsAppBillUrl(orderRef, currentCafe || {}, '');
+                  if (url) window.open(url, '_blank', 'noopener,noreferrer');
+                }}
+                className="px-3 py-2 rounded-xl border border-[#E5E7EB] text-[#4B5563] hover:bg-[#F5F6F8] text-xs font-bold cursor-pointer"
+              >
+                Pick Contact in WhatsApp
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const orderRef = whatsappOrder;
+                  const cleanDigits = whatsappPhoneInput.replace(/[^0-9]/g, '');
+                  if (!cleanDigits) return;
+                  if (onUpdatePaymentStatus) {
+                    onUpdatePaymentStatus(orderRef.id, orderRef.paymentStatus || 'paid', {
+                      customerPhone: cleanDigits
+                    });
+                  }
+                  setWhatsappOrder(null);
+                  handleTriggerWhatsAppBill({ ...orderRef, customerPhone: cleanDigits }, cleanDigits);
+                }}
+                disabled={!whatsappPhoneInput.replace(/[^0-9]/g, '')}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm cursor-pointer disabled:opacity-50"
+              >
+                Send Bill
               </button>
             </div>
           </div>

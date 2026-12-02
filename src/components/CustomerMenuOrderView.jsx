@@ -16,7 +16,6 @@ import {
   LayoutGrid,
   List,
   ShieldCheck,
-  Bell,
   Receipt,
   ChevronRight,
   AlertCircle,
@@ -82,8 +81,8 @@ export default function CustomerMenuOrderView({
   diningOrders = [],
   cafeProfile = null,
   onSubmitOrder,
-  onMarkOrderPaid,
   onCancelOrder,
+  onUpdatePaymentStatus,
   onSwitchToAdmin,
   cafeName = 'S&S Cafe',
 }) {
@@ -98,6 +97,7 @@ export default function CustomerMenuOrderView({
   const [cart, setCart] = useState({}); // { itemId: { item, quantity } }
   const [showCartModal, setShowCartModal] = useState(false);
   const [customerName, setCustomerName] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
   const [customerNotes, setCustomerNotes] = useState('');
   const [paymentPreference, setPaymentPreference] = useState('Pay at Counter'); // 'Pay at Counter' | 'Pay Now via UPI'
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -122,7 +122,6 @@ export default function CustomerMenuOrderView({
   const [showTrackerScreen, setShowTrackerScreen] = useState(() => Boolean(trackedSnapshot));
   const [justSubmitted, setJustSubmitted] = useState(false);
   const [upiAppOpened, setUpiAppOpened] = useState(false);
-  const [markingPaid, setMarkingPaid] = useState(false);
   const [showCustomerCancelBox, setShowCustomerCancelBox] = useState(false);
   const [customerCancelReason, setCustomerCancelReason] = useState('Changed mind');
   const [cancellingMobile, setCancellingMobile] = useState(false);
@@ -184,13 +183,23 @@ export default function CustomerMenuOrderView({
       items,
       paymentPreference: pref,
       customerName: liveSyncedOrder?.customerName || trackedSnapshot?.customerName || '',
+      customerPhone: liveSyncedOrder?.customerPhone || trackedSnapshot?.customerPhone || '',
       customerNotes: liveSyncedOrder?.customerNotes || trackedSnapshot?.customerNotes || '',
+      paymentStatus: liveSyncedOrder?.paymentStatus || trackedSnapshot?.paymentStatus || 'pending',
+      paymentVerified: Boolean(liveSyncedOrder?.paymentVerified),
       cancelReason: liveSyncedOrder?.cancelReason || trackedSnapshot?.cancelReason || '',
       cancelledBy: liveSyncedOrder?.cancelledBy || trackedSnapshot?.cancelledBy || '',
       createdAt: liveSyncedOrder?.createdAt || trackedSnapshot?.createdAt,
       isSynced: Boolean(liveSyncedOrder),
     };
   }, [trackedSnapshot, liveSyncedOrder, normalizedTable]);
+
+  // Close mobile cancel box immediately if counter moves order into preparing or beyond
+  useEffect(() => {
+    if (activeOrderView && activeOrderView.status !== 'pending' && showCustomerCancelBox) {
+      setShowCustomerCancelBox(false);
+    }
+  }, [activeOrderView?.status, showCustomerCancelBox]);
 
   const effectiveUpiId = useMemo(
     () => resolveEffectiveUpiId(cafeProfile?.upiId || '', cafeProfile),
@@ -285,6 +294,7 @@ export default function CustomerMenuOrderView({
       items: orderItems,
       totalAmount: Number(cartTotal.toFixed(2)),
       customerName: customerName.trim(),
+      customerPhone: customerPhone.trim(),
       customerNotes: customerNotes.trim(),
       paymentPreference,
       status: 'pending',
@@ -302,6 +312,7 @@ export default function CustomerMenuOrderView({
         totalAmount: payload.totalAmount,
         items: orderItems,
         customerName: payload.customerName,
+        customerPhone: payload.customerPhone,
         customerNotes: payload.customerNotes,
         paymentPreference: payload.paymentPreference,
         status: 'pending',
@@ -321,23 +332,8 @@ export default function CustomerMenuOrderView({
     }
   };
 
-  const handleNotifyCounterPaid = async () => {
-    if (!activeOrderView || markingPaid) return;
-    setMarkingPaid(true);
-    try {
-      if (activeOrderView.id && onMarkOrderPaid) {
-        await onMarkOrderPaid(activeOrderView.id);
-      }
-      setTrackedSnapshot((prev) =>
-        prev ? { ...prev, status: 'billed', paymentPreference: 'UPI Paid (Customer)' } : prev
-      );
-    } finally {
-      setMarkingPaid(false);
-    }
-  };
-
   const handleCustomerCancel = async () => {
-    if (!activeOrderView || cancellingMobile) return;
+    if (!activeOrderView || cancellingMobile || activeOrderView.status !== 'pending') return;
     const reasonText = (customerCancelReason || '').trim() || 'Cancelled by customer';
     setCancellingMobile(true);
     try {
@@ -371,7 +367,7 @@ export default function CustomerMenuOrderView({
   const isCancelled = activeOrderView?.status === 'cancelled';
   const currentRank = STATUS_RANK[activeOrderView?.status || 'pending'] ?? 0;
   const currentStepInfo = TRACKING_STEPS[currentRank] || TRACKING_STEPS[0];
-  const isPaidMarked = activeOrderView?.paymentPreference === 'UPI Paid (Customer)';
+  const isPaidMarked = Boolean(activeOrderView?.paymentVerified);
   const isBilled = activeOrderView?.status === 'billed';
 
   // ============================================================================
@@ -556,8 +552,8 @@ export default function CustomerMenuOrderView({
               })}
             </div>
 
-            {/* Mobile Cancel Order while still Pending */}
-            {activeOrderView.status === 'pending' && onCancelOrder && (
+            {/* Mobile Cancel Order while still Pending; locked once Preparing or later */}
+            {activeOrderView.status === 'pending' && onCancelOrder ? (
               <div className="mt-4 pt-3.5 border-t border-[#E5E7EB]">
                 {!showCustomerCancelBox ? (
                   <button
@@ -614,7 +610,16 @@ export default function CustomerMenuOrderView({
                   </div>
                 )}
               </div>
-            )}
+            ) : (activeOrderView.status === 'preparing' || activeOrderView.status === 'served') ? (
+              <div className="mt-4 pt-3 border-t border-[#E5E7EB] flex items-center gap-2 text-[11px] text-[#6B7280]">
+                <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <span>
+                  {activeOrderView.status === 'preparing'
+                    ? 'Order is now being prepared — cancellation is no longer available.'
+                    : 'Order has been served — you can pay via UPI below or at the counter.'}
+                </span>
+              </div>
+            ) : null}
           </section>
           )}
 
@@ -646,38 +651,51 @@ export default function CustomerMenuOrderView({
                   </p>
                 </div>
               </div>
-            ) : effectiveUpiId ? (
-              <div className="space-y-3">
-                {upiPaymentUri && (
-                  <a
-                    href={upiPaymentUri}
-                    onClick={() => setUpiAppOpened(true)}
-                    className="w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl bg-[#C52031] hover:bg-[#A91B2A] text-white font-heading font-bold text-xs sm:text-sm shadow-sm transition-colors text-center"
-                  >
-                    <Smartphone className="w-4 h-4 shrink-0" />
-                    <span>Pay ₹{activeOrderView.totalAmount.toFixed(2)} via UPI App</span>
-                  </a>
+            ) : effectiveUpiId && upiPaymentUri ? (
+              <div className="space-y-2.5">
+                {(activeOrderView.paymentStatus === 'cancelled' || activeOrderView.paymentStatus === 'failed') && (
+                  <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-[#C52031] shrink-0" />
+                    <span>Previous payment was cancelled / not completed. You can retry via UPI below or pay at counter.</span>
+                  </div>
                 )}
 
-                <button
-                  type="button"
-                  onClick={handleNotifyCounterPaid}
-                  disabled={markingPaid}
-                  className={`w-full py-3 px-4 rounded-xl font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60 ${
-                    upiAppOpened
-                      ? 'bg-[#047857] hover:bg-[#065F46] text-white shadow-sm'
-                      : 'bg-[#1D2530] hover:bg-[#0C1620] text-white'
-                  }`}
+                <a
+                  href={upiPaymentUri}
+                  onClick={() => {
+                    setUpiAppOpened(true);
+                    setTrackedSnapshot((prev) => (prev ? { ...prev, paymentStatus: 'initiated' } : prev));
+                    if (activeOrderView.id && onUpdatePaymentStatus) {
+                      onUpdatePaymentStatus(activeOrderView.id, 'initiated');
+                    }
+                  }}
+                  className="w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl bg-[#C52031] hover:bg-[#A91B2A] text-white font-heading font-bold text-xs sm:text-sm shadow-sm transition-colors text-center"
                 >
-                  <Bell className="w-4 h-4 shrink-0" />
-                  <span>
-                    {markingPaid
-                      ? 'Completing Order...'
-                      : upiAppOpened
-                        ? 'Done Paying? Confirm & Print Counter Bill'
-                        : 'I Have Paid via UPI (Complete & Print Bill)'}
-                  </span>
-                </button>
+                  <Smartphone className="w-4 h-4 shrink-0" />
+                  <span>Pay ₹{activeOrderView.totalAmount.toFixed(2)} via UPI App</span>
+                </a>
+
+                {(upiAppOpened || activeOrderView.paymentStatus === 'initiated') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUpiAppOpened(false);
+                      setTrackedSnapshot((prev) => (prev ? { ...prev, paymentStatus: 'cancelled' } : prev));
+                      if (activeOrderView.id && onUpdatePaymentStatus) {
+                        onUpdatePaymentStatus(activeOrderView.id, 'cancelled');
+                      }
+                    }}
+                    className="w-full py-2 px-3 rounded-xl bg-[#F5F6F8] hover:bg-[#E5E7EB]/70 border border-[#E5E7EB] text-[#4B5563] font-semibold text-[11px] text-center transition-colors"
+                  >
+                    UPI Payment Cancelled / Failed? Tap to Notify Staff
+                  </button>
+                )}
+
+                <p className="text-[11px] text-[#6B7280] text-center">
+                  {upiAppOpened || activeOrderView.paymentStatus === 'initiated'
+                    ? 'UPI app opened with your bill amount pre-filled. Counter will verify payment & send/print your bill.'
+                    : 'Bill amount will auto-fill in your UPI app. Or pay at counter after dining.'}
+                </p>
               </div>
             ) : (
               <div className="p-3.5 rounded-xl bg-[#F5F6F8] border border-[#E5E7EB] flex items-center gap-3 text-xs sm:text-sm text-[#4B5563]">
@@ -1253,6 +1271,14 @@ export default function CustomerMenuOrderView({
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
                   placeholder="Your Name (optional)"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F5F6F8] border border-[#E5E7EB] focus:border-[#C52031] focus:bg-[#FFFFFF] focus:outline-none text-sm"
+                />
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  value={customerPhone}
+                  onChange={(e) => setCustomerPhone(e.target.value)}
+                  placeholder="Mobile / WhatsApp Number (optional, for bill)"
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#F5F6F8] border border-[#E5E7EB] focus:border-[#C52031] focus:bg-[#FFFFFF] focus:outline-none text-sm"
                 />
                 <textarea

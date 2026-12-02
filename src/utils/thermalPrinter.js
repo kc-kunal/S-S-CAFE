@@ -114,7 +114,7 @@ export const resolveEffectiveUpiId = (upiId = '', cafeProfile = null) => {
  * Build standard NPCI UPI deep-link URI with exact payable bill amount pre-filled
  */
 export const buildUpiPaymentUri = (upiId, cafeName, amount, billNo, cafeProfile = null) => {
-  const cleanUpi = resolveEffectiveUpiId(upiId, cafeProfile);
+  const cleanUpi = resolveEffectiveUpiId(upiId, cafeProfile).replace(/\s+/g, '');
   const numericAmt = Number(amount);
   if (!cleanUpi || isNaN(numericAmt) || numericAmt <= 0) return '';
   const cleanName = encodeURIComponent(String(cafeName || 'Cafe').trim());
@@ -561,4 +561,38 @@ export const generatePlainTextReceipt = (orderData, cafeProfile = {}) => {
   ].filter(Boolean);
 
   return lines.join('\n');
+};
+
+/**
+ * Build WhatsApp click-to-chat URL with formatted bill text for customer
+ */
+export const buildWhatsAppBillUrl = (orderData, cafeProfile = {}, customerPhoneOverride = '') => {
+  if (!orderData) return '';
+  const normalizedInput = {
+    ...orderData,
+    tokenOrBillNo: orderData.tokenOrBillNo || (orderData.tableNumber ? `Table #${orderData.tableNumber}` : orderData.billNo),
+    orderType: orderData.orderType || (orderData.tableNumber ? 'Dine-In' : 'Takeaway / Counter'),
+    paymentMethod:
+      orderData.paymentMethod ||
+      (String(orderData.paymentPreference || '').toLowerCase().includes('upi') ? 'UPI' : 'Cash'),
+  };
+  const receiptText = generatePlainTextReceipt(normalizedInput, cafeProfile);
+  if (!receiptText) return '';
+
+  const isConfirmed =
+    orderData.paymentVerified === true ||
+    orderData.paymentStatus === 'paid' ||
+    orderData.status === 'billed';
+  const fullText = isConfirmed
+    ? `${receiptText}\n✅ Payment Status: Confirmed`
+    : receiptText;
+
+  const rawPhone = String(customerPhoneOverride || orderData.customerPhone || orderData.phone || '').replace(/[^0-9]/g, '');
+  if (rawPhone.length === 10) {
+    return `https://wa.me/91${rawPhone}?text=${encodeURIComponent(fullText)}`;
+  }
+  if (rawPhone.length > 10) {
+    return `https://wa.me/${rawPhone}?text=${encodeURIComponent(fullText)}`;
+  }
+  return `https://wa.me/?text=${encodeURIComponent(fullText)}`;
 };

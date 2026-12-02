@@ -2053,6 +2053,13 @@ export default function App() {
 
   const handleCancelDiningOrder = async (orderId, cancelReason = '', cancelledBy = 'counter') => {
     const activeId = getInitialCafeParam() || currentCafe?.cafeId || 'default';
+    if (cancelledBy === 'customer') {
+      const existing = diningOrders.find(o => o.id === orderId);
+      if (existing && existing.status !== 'pending') {
+        showToast('⚠️ Order is already being prepared and cannot be cancelled.');
+        return;
+      }
+    }
     const cleanReason = String(cancelReason || '').trim() || (cancelledBy === 'customer' ? 'Cancelled by customer' : 'Cancelled by counter');
     const nowIso = new Date().toISOString();
 
@@ -2080,16 +2087,18 @@ export default function App() {
     showToast(`❌ Table #${target ? target.tableNumber : ''} Order Cancelled (${cleanReason})`);
   };
 
-  const handleCustomerMarkUpiPaid = async (orderId) => {
+  const handleUpdateDiningPaymentStatus = async (orderId, paymentStatus, extraFields = {}) => {
     const activeId = getInitialCafeParam() || currentCafe?.cafeId || 'default';
-    const paidAt = new Date().toISOString();
+    const nowIso = new Date().toISOString();
+    const isPaid = paymentStatus === 'paid';
     const updated = diningOrders.map(o =>
       o.id === orderId
         ? {
             ...o,
-            status: 'billed',
-            paymentPreference: 'UPI Paid (Customer)',
-            paidAt,
+            ...extraFields,
+            paymentStatus,
+            paymentVerified: isPaid,
+            paymentUpdatedAt: nowIso,
             _syncPending: true
           }
         : o
@@ -2100,10 +2109,16 @@ export default function App() {
     const target = updated.find(o => o.id === orderId);
     if (target && isFirebaseConfigured()) {
       const ok = await syncSingleDiningOrder(target, activeId);
-      markItemsSynced(setDiningOrders, saveStoredDiningOrders, activeId, new Set([String(target.id)]), ok, 'customer payment');
+      markItemsSynced(setDiningOrders, saveStoredDiningOrders, activeId, new Set([String(target.id)]), ok, 'payment status');
     }
 
-    showToast('Payment completed! Bill printing & order moved to completed.');
+    if (!isCustomerMode) {
+      if (paymentStatus === 'paid') {
+        showToast(`✅ Table #${target ? target.tableNumber : ''} Payment Confirmed! You can now Print or WhatsApp the bill.`);
+      } else if (paymentStatus === 'cancelled' || paymentStatus === 'failed') {
+        showToast(`❌ Table #${target ? target.tableNumber : ''} Payment Cancelled / Failed`);
+      }
+    }
   };
 
   const handleSettleDiningOrderToSales = (order, paymentMode = 'Cash') => {
@@ -2136,7 +2151,16 @@ export default function App() {
     const activeId = currentCafe?.cafeId || 'default';
     const updated = diningOrders.map(o =>
       o.id === order.id
-        ? { ...o, status: 'billed', counterSettled: true, counterBillPrinted: true, _syncPending: true }
+        ? {
+            ...o,
+            status: 'billed',
+            paymentStatus: 'paid',
+            paymentVerified: true,
+            paymentMethod: paymentMode,
+            counterSettled: true,
+            counterBillPrinted: true,
+            _syncPending: true
+          }
         : o
     );
     setDiningOrders(updated);
@@ -2151,12 +2175,13 @@ export default function App() {
     showToast(`✅ Table #${order.tableNumber} Order Completed & Punched to Daily Sales!`);
   };
 
-  // Auto-complete & directly print counter bill when customer completes UPI payment on mobile
+  // Auto-complete & print counter bill ONLY when an automated webhook (e.g. n8n) explicitly sets autoSettleOnVerify + paymentVerified
   useEffect(() => {
     if (isCustomerMode || (!currentUser && !isDemoMode) || !currentCafe?.cafeId) return;
 
     const pendingUpiOrders = diningOrders.filter(o =>
-      o.paymentPreference === 'UPI Paid (Customer)' &&
+      o.paymentVerified === true &&
+      o.autoSettleOnVerify === true &&
       !o.counterSettled &&
       o.status !== 'cancelled' &&
       !autoSettledUpiIdsRef.current.has(String(o.id)) &&
@@ -2380,8 +2405,8 @@ export default function App() {
         diningOrders={diningOrders}
         cafeProfile={currentCafe}
         onSubmitOrder={handleCustomerPlaceOrder}
-        onMarkOrderPaid={handleCustomerMarkUpiPaid}
         onCancelOrder={handleCancelDiningOrder}
+        onUpdatePaymentStatus={handleUpdateDiningPaymentStatus}
         onSwitchToAdmin={() => {
           setIsCustomerMode(false);
           try {
@@ -2732,6 +2757,7 @@ export default function App() {
             diningOrders={diningOrders}
             currentCafe={currentCafe}
             onUpdateOrderStatus={handleUpdateDiningOrderStatus}
+            onUpdatePaymentStatus={handleUpdateDiningPaymentStatus}
             onSettleOrderToSales={handleSettleDiningOrderToSales}
             onCancelOrder={handleCancelDiningOrder}
             onDeleteOrder={handleDeleteDiningOrder}
