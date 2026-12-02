@@ -660,20 +660,28 @@ export default function CustomerMenuOrderView({
                   </div>
                 )}
 
-                <a
-                  href={upiPaymentUri}
-                  onClick={() => {
+                <button
+                  type="button"
+                  onClick={async () => {
                     setUpiAppOpened(true);
                     setTrackedSnapshot((prev) => (prev ? { ...prev, paymentStatus: 'initiated' } : prev));
                     if (activeOrderView.id && onUpdatePaymentStatus) {
-                      onUpdatePaymentStatus(activeOrderView.id, 'initiated');
+                      try {
+                        await Promise.race([
+                          onUpdatePaymentStatus(activeOrderView.id, 'initiated'),
+                          new Promise((resolve) => setTimeout(resolve, 500))
+                        ]);
+                      } catch {
+                        // proceed to open UPI app even if network is slow
+                      }
                     }
+                    window.location.href = upiPaymentUri;
                   }}
-                  className="w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl bg-[#C52031] hover:bg-[#A91B2A] text-white font-heading font-bold text-xs sm:text-sm shadow-sm transition-colors text-center"
+                  className="w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl bg-[#C52031] hover:bg-[#A91B2A] text-white font-heading font-bold text-xs sm:text-sm shadow-sm transition-colors text-center cursor-pointer"
                 >
                   <Smartphone className="w-4 h-4 shrink-0" />
                   <span>Pay ₹{activeOrderView.totalAmount.toFixed(2)} via UPI App</span>
-                </a>
+                </button>
 
                 {(upiAppOpened || activeOrderView.paymentStatus === 'initiated') && (
                   <button

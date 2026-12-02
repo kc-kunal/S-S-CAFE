@@ -2107,9 +2107,18 @@ export default function App() {
     saveStoredDiningOrders(updated, activeId);
 
     const target = updated.find(o => o.id === orderId);
-    if (target && isFirebaseConfigured()) {
-      const ok = await syncSingleDiningOrder(target, activeId);
-      markItemsSynced(setDiningOrders, saveStoredDiningOrders, activeId, new Set([String(target.id)]), ok, 'payment status');
+    const syncPayload = target || {
+      id: orderId,
+      ...extraFields,
+      paymentStatus,
+      paymentVerified: isPaid,
+      paymentUpdatedAt: nowIso
+    };
+    if (orderId && isFirebaseConfigured()) {
+      const ok = await syncSingleDiningOrder(syncPayload, activeId);
+      if (target) {
+        markItemsSynced(setDiningOrders, saveStoredDiningOrders, activeId, new Set([String(target.id)]), ok, 'payment status');
+      }
     }
 
     if (!isCustomerMode) {
