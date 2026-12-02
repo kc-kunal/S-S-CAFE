@@ -110,6 +110,12 @@ export const resolveEffectiveUpiId = (upiId = '', cafeProfile = null) => {
   return isKcAccount ? 'paytm.s3ktpda@pty' : '';
 };
 
+export const isRestrictedMerchantUpiId = (upiId = '') => {
+  const vpa = String(upiId || '').trim().toLowerCase();
+  if (!vpa) return false;
+  return vpa.endsWith('@pty') || vpa.startsWith('paytmqr') || vpa.startsWith('bharatpe');
+};
+
 /**
  * Build standard NPCI UPI deep-link URI with exact payable bill amount pre-filled
  */
@@ -123,15 +129,18 @@ export const buildUpiPaymentUri = (upiId, cafeName, amount, billNo, cafeProfile 
 };
 
 /**
- * Generate UPI QR Code URL for direct scan & pay on receipt (prioritizes dynamic amount-filled QR)
+ * Generate UPI QR Code URL for direct scan & pay on receipt (uses official merchant QR for @pty VPAs, dynamic amount-filled QR for standard UPI IDs)
  */
 export const getUpiPaymentQrUrl = (upiId, cafeName, amount, billNo, cafeProfile = null) => {
+  const cleanUpi = resolveEffectiveUpiId(upiId, cafeProfile);
+  const customQr = cafeProfile ? resolveCustomUpiQrUrl({ ...cafeProfile, upiId: cleanUpi || cafeProfile.upiId }) : '';
+  if (customQr && isRestrictedMerchantUpiId(cleanUpi)) {
+    return customQr;
+  }
   const upiUri = buildUpiPaymentUri(upiId, cafeName, amount, billNo, cafeProfile);
   if (upiUri) {
     return `https://api.qrserver.com/v1/create-qr-code/?size=180x180&margin=1&data=${encodeURIComponent(upiUri)}`;
   }
-  // Fallback to static uploaded QR only if no UPI ID is configured
-  const customQr = cafeProfile ? resolveCustomUpiQrUrl({ ...cafeProfile, upiId: upiId || cafeProfile.upiId }) : '';
   return customQr || '';
 };
 
@@ -139,6 +148,11 @@ export const getUpiPaymentQrUrl = (upiId, cafeName, amount, billNo, cafeProfile 
  * Generate offline base64 PNG Data URL for dynamic UPI QR (zero network delay when printing)
  */
 export const generateDynamicUpiQrDataUrl = async (upiId, cafeName, amount, billNo, cafeProfile = null) => {
+  const cleanUpi = resolveEffectiveUpiId(upiId, cafeProfile);
+  const customQr = cafeProfile ? resolveCustomUpiQrUrl({ ...cafeProfile, upiId: cleanUpi || cafeProfile.upiId }) : '';
+  if (customQr && isRestrictedMerchantUpiId(cleanUpi)) {
+    return customQr;
+  }
   const upiUri = buildUpiPaymentUri(upiId, cafeName, amount, billNo, cafeProfile);
   if (upiUri) {
     try {

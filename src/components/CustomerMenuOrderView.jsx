@@ -20,12 +20,17 @@ import {
   ChevronRight,
   AlertCircle,
   XCircle,
+  Download,
+  QrCode,
 } from 'lucide-react';
 import { checkItemStock } from '../utils/storage';
 import { getItemImageUrl, isItemVeg, DEFAULT_FOOD_IMAGE } from '../utils/foodImages';
 import {
   buildUpiPaymentUri,
   resolveEffectiveUpiId,
+  resolveCustomUpiQrUrl,
+  generateDynamicUpiQrDataUrl,
+  isRestrictedMerchantUpiId,
 } from '../utils/thermalPrinter';
 
 const TRACKING_STEPS = [
@@ -206,6 +211,16 @@ export default function CustomerMenuOrderView({
     [cafeProfile]
   );
 
+  const isRestrictedMerchant = useMemo(
+    () => isRestrictedMerchantUpiId(effectiveUpiId),
+    [effectiveUpiId]
+  );
+
+  const customQrUrl = useMemo(
+    () => resolveCustomUpiQrUrl({ ...(cafeProfile || {}), upiId: effectiveUpiId || cafeProfile?.upiId }),
+    [cafeProfile, effectiveUpiId]
+  );
+
   const upiPaymentUri = useMemo(() => {
     if (!activeOrderView || !effectiveUpiId || activeOrderView.totalAmount <= 0) return '';
     const refLabel = activeOrderView.id
@@ -219,6 +234,44 @@ export default function CustomerMenuOrderView({
       cafeProfile
     );
   }, [activeOrderView, effectiveUpiId, cafeName, normalizedTable, cafeProfile]);
+
+  const [dynamicQrDataUrl, setDynamicQrDataUrl] = useState('');
+  useEffect(() => {
+    let cancelled = false;
+    if (!activeOrderView || activeOrderView.totalAmount <= 0 || isRestrictedMerchant || !effectiveUpiId) {
+      setDynamicQrDataUrl('');
+      return;
+    }
+    const refLabel = activeOrderView.id
+      ? `TBL${normalizedTable}-${String(activeOrderView.id).slice(-5)}`
+      : `TBL${normalizedTable}`;
+    generateDynamicUpiQrDataUrl(effectiveUpiId, cafeName, activeOrderView.totalAmount, refLabel, cafeProfile)
+      .then((url) => {
+        if (!cancelled) setDynamicQrDataUrl(url || '');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeOrderView?.id, activeOrderView?.totalAmount, effectiveUpiId, cafeName, normalizedTable, cafeProfile, isRestrictedMerchant]);
+
+  const displayQrUrl = isRestrictedMerchant
+    ? (customQrUrl || dynamicQrDataUrl)
+    : (dynamicQrDataUrl || customQrUrl);
+
+  const markUpiPaymentInitiated = async () => {
+    setUpiAppOpened(true);
+    setTrackedSnapshot((prev) => (prev ? { ...prev, paymentStatus: 'initiated' } : prev));
+    if (activeOrderView?.id && onUpdatePaymentStatus) {
+      try {
+        await Promise.race([
+          onUpdatePaymentStatus(activeOrderView.id, 'initiated'),
+          new Promise((resolve) => setTimeout(resolve, 500))
+        ]);
+      } catch {
+        // ignore network delay when switching to UPI app
+      }
+    }
+  };
 
   const categories = useMemo(() => {
     const cats = new Set(menuItems.map((i) => i.category).filter(Boolean));
@@ -651,37 +704,65 @@ export default function CustomerMenuOrderView({
                   </p>
                 </div>
               </div>
-            ) : effectiveUpiId && upiPaymentUri ? (
-              <div className="space-y-2.5">
+            ) : (displayQrUrl || (effectiveUpiId && upiPaymentUri && !isRestrictedMerchant)) ? (
+              <div className="space-y-3">
                 {(activeOrderView.paymentStatus === 'cancelled' || activeOrderView.paymentStatus === 'failed') && (
                   <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center gap-2">
                     <AlertCircle className="w-4 h-4 text-[#C52031] shrink-0" />
-                    <span>Previous payment was cancelled / not completed. You can retry via UPI below or pay at counter.</span>
+                    <span>Previous payment was cancelled / not completed. You can retry below or pay at counter.</span>
                   </div>
                 )}
 
-                <button
-                  type="button"
-                  onClick={async () => {
-                    setUpiAppOpened(true);
-                    setTrackedSnapshot((prev) => (prev ? { ...prev, paymentStatus: 'initiated' } : prev));
-                    if (activeOrderView.id && onUpdatePaymentStatus) {
-                      try {
-                        await Promise.race([
-                          onUpdatePaymentStatus(activeOrderView.id, 'initiated'),
-                          new Promise((resolve) => setTimeout(resolve, 500))
-                        ]);
-                      } catch {
-                        // proceed to open UPI app even if network is slow
-                      }
-                    }
-                    window.location.href = upiPaymentUri;
-                  }}
-                  className="w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl bg-[#C52031] hover:bg-[#A91B2A] text-white font-heading font-bold text-xs sm:text-sm shadow-sm transition-colors text-center cursor-pointer"
-                >
-                  <Smartphone className="w-4 h-4 shrink-0" />
-                  <span>Pay ₹{activeOrderView.totalAmount.toFixed(2)} via UPI App</span>
-                </button>
+                {displayQrUrl && (
+                  <div className="p-3.5 rounded-2xl bg-[#F8FAFC] border border-[#E5E7EB] flex flex-col items-center text-center space-y-2.5">
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#FDF5F6] border border-[#F5C6CB] text-[#C52031] text-xs font-bold">
+                      <QrCode className="w-3.5 h-3.5" />
+                      <span>
+                        {isRestrictedMerchant
+                          ? `Scan & Pay ₹${activeOrderView.totalAmount.toFixed(2)}`
+                          : `₹${activeOrderView.totalAmount.toFixed(2)} Auto-Filled QR`}
+                      </span>
+                    </div>
+
+                    <div className="bg-white p-2.5 rounded-xl border border-[#E5E7EB] shadow-sm">
+                      <img
+                        src={displayQrUrl}
+                        alt="Cafe UPI Payment QR"
+                        className="w-44 h-44 object-contain"
+                      />
+                    </div>
+
+                    <p className="text-[11px] text-[#4B5563] max-w-xs">
+                      {isRestrictedMerchant
+                        ? `Save QR below & upload from Gallery in Paytm / GPay / PhonePe, and enter ₹${activeOrderView.totalAmount.toFixed(2)} (₹0 fee).`
+                        : 'Scan with any UPI app or save QR to pay from Gallery.'}
+                    </p>
+
+                    <a
+                      href={displayQrUrl}
+                      download={`Pay_Table_${normalizedTable}_Rs${activeOrderView.totalAmount.toFixed(0)}.png`}
+                      onClick={markUpiPaymentInitiated}
+                      className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#1D2530] hover:bg-[#0C1620] text-white font-heading font-bold text-xs shadow-sm transition-colors"
+                    >
+                      <Download className="w-4 h-4 shrink-0" />
+                      <span>Save QR to Pay from UPI Gallery</span>
+                    </a>
+                  </div>
+                )}
+
+                {effectiveUpiId && upiPaymentUri && !isRestrictedMerchant && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await markUpiPaymentInitiated();
+                      window.location.href = upiPaymentUri;
+                    }}
+                    className="w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl bg-[#C52031] hover:bg-[#A91B2A] text-white font-heading font-bold text-xs sm:text-sm shadow-sm transition-colors text-center cursor-pointer"
+                  >
+                    <Smartphone className="w-4 h-4 shrink-0" />
+                    <span>Pay ₹{activeOrderView.totalAmount.toFixed(2)} via UPI App</span>
+                  </button>
+                )}
 
                 {(upiAppOpened || activeOrderView.paymentStatus === 'initiated') && (
                   <button
@@ -693,7 +774,7 @@ export default function CustomerMenuOrderView({
                         onUpdatePaymentStatus(activeOrderView.id, 'cancelled');
                       }
                     }}
-                    className="w-full py-2 px-3 rounded-xl bg-[#F5F6F8] hover:bg-[#E5E7EB]/70 border border-[#E5E7EB] text-[#4B5563] font-semibold text-[11px] text-center transition-colors"
+                    className="w-full py-2 px-3 rounded-xl bg-[#F5F6F8] hover:bg-[#E5E7EB]/70 border border-[#E5E7EB] text-[#4B5563] font-semibold text-[11px] text-center transition-colors cursor-pointer"
                   >
                     UPI Payment Cancelled / Failed? Tap to Notify Staff
                   </button>
@@ -701,8 +782,8 @@ export default function CustomerMenuOrderView({
 
                 <p className="text-[11px] text-[#6B7280] text-center">
                   {upiAppOpened || activeOrderView.paymentStatus === 'initiated'
-                    ? 'UPI app opened with your bill amount pre-filled. Counter will verify payment & send/print your bill.'
-                    : 'Bill amount will auto-fill in your UPI app. Or pay at counter after dining.'}
+                    ? 'Payment started — once you pay, counter staff will verify and send/print your bill.'
+                    : 'Zero-fee direct UPI QR payment. Counter staff will verify & issue your bill.'}
                 </p>
               </div>
             ) : (
