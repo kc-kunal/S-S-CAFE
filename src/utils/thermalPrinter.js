@@ -6,6 +6,24 @@
 import QRCode from 'qrcode';
 
 /**
+ * Escape untrusted strings before writing receipt HTML into print iframe/window
+ */
+const escapeHtml = (value) => {
+  if (value === null || value === undefined) return '';
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+};
+
+const isSafeImageUrl = (url) => {
+  const s = String(url || '').trim();
+  return /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(s) || /^https:\/\//i.test(s);
+};
+
+/**
  * Normalize order data into a standard receipt payload
  */
 export const normalizeReceiptData = (orderData, cafeProfile = {}) => {
@@ -190,9 +208,10 @@ export const generateThermalReceiptHtml = (data, options = {}) => {
   const subTitleSize = is58mm ? '10px' : '12px';
 
   const effectiveUpiId = resolveEffectiveUpiId(data.cafe.upiId, data.cafe);
-  const upiQrUrl = (!isKot && showUpiQr && data.totalAmount > 0 && (effectiveUpiId || resolveCustomUpiQrUrl(data.cafe)))
+  const rawUpiQrUrl = (!isKot && showUpiQr && data.totalAmount > 0 && (effectiveUpiId || resolveCustomUpiQrUrl(data.cafe)))
     ? (precomputedQrUrl || getUpiPaymentQrUrl(effectiveUpiId, data.cafe.cafeName, data.totalAmount, data.billNo, data.cafe))
     : '';
+  const upiQrUrl = isSafeImageUrl(rawUpiQrUrl) ? rawUpiQrUrl : '';
 
   if (isKot) {
     // ==========================================
@@ -203,7 +222,7 @@ export const generateThermalReceiptHtml = (data, options = {}) => {
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>KOT - ${data.billNo}</title>
+  <title>KOT - ${escapeHtml(data.billNo)}</title>
   <style>
     @page {
       margin: 0;
@@ -245,19 +264,19 @@ export const generateThermalReceiptHtml = (data, options = {}) => {
   <div class="dashed"></div>
 
   <div class="big-token">
-    ${data.tableNumber ? `TABLE #${data.tableNumber}` : data.billNo}
+    ${data.tableNumber ? `TABLE #${escapeHtml(data.tableNumber)}` : escapeHtml(data.billNo)}
   </div>
 
   <div class="meta-row">
-    <span>TYPE: <span class="bold">${data.orderType}</span></span>
-    <span>TOKEN: <span class="bold">${data.billNo}</span></span>
+    <span>TYPE: <span class="bold">${escapeHtml(data.orderType)}</span></span>
+    <span>TOKEN: <span class="bold">${escapeHtml(data.billNo)}</span></span>
   </div>
   <div class="meta-row">
-    <span>DATE: ${data.date}</span>
-    <span>TIME: ${data.time}</span>
+    <span>DATE: ${escapeHtml(data.date)}</span>
+    <span>TIME: ${escapeHtml(data.time)}</span>
   </div>
 
-  ${data.notes ? `<div class="dashed"></div><div class="bold" style="font-size: 11px;">NOTE: ${data.notes}</div>` : ''}
+  ${data.notes ? `<div class="dashed"></div><div class="bold" style="font-size: 11px;">NOTE: ${escapeHtml(data.notes)}</div>` : ''}
 
   <div class="double"></div>
 
@@ -271,10 +290,10 @@ export const generateThermalReceiptHtml = (data, options = {}) => {
     <tbody>
       ${data.items.map(it => `
         <tr>
-          <td class="qty-cell bold">[${it.qty}]</td>
+          <td class="qty-cell bold">[${Number(it.qty) || 0}]</td>
           <td class="bold">
-            ${it.name}
-            ${it.notes ? `<div class="note-row">* ${it.notes}</div>` : ''}
+            ${escapeHtml(it.name)}
+            ${it.notes ? `<div class="note-row">* ${escapeHtml(it.notes)}</div>` : ''}
           </td>
         </tr>
       `).join('')}
@@ -284,7 +303,7 @@ export const generateThermalReceiptHtml = (data, options = {}) => {
   <div class="dashed"></div>
   <div class="meta-row bold">
     <span>TOTAL ITEMS:</span>
-    <span>${data.items.reduce((s, i) => s + i.qty, 0)} QTY</span>
+    <span>${data.items.reduce((s, i) => s + (Number(i.qty) || 0), 0)} QTY</span>
   </div>
   <div class="double"></div>
   <div class="text-center tag bold" style="margin-top: 8px;">
@@ -303,7 +322,7 @@ export const generateThermalReceiptHtml = (data, options = {}) => {
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>Bill - ${data.billNo}</title>
+  <title>Bill - ${escapeHtml(data.billNo)}</title>
   <style>
     @page {
       margin: 0;
@@ -339,28 +358,28 @@ export const generateThermalReceiptHtml = (data, options = {}) => {
 </head>
 <body>
   <div class="text-center">
-    <h1 class="cafe-name bold">${data.cafe.cafeName}</h1>
-    ${data.cafe.address ? `<div class="cafe-sub">${data.cafe.address}</div>` : ''}
-    ${data.cafe.city ? `<div class="cafe-sub">${data.cafe.city}</div>` : ''}
-    ${data.cafe.phone ? `<div class="cafe-sub">Ph: ${data.cafe.phone}</div>` : ''}
-    ${showGst && data.cafe.gstin ? `<div class="cafe-sub">GSTIN: ${data.cafe.gstin}</div>` : ''}
-    ${data.cafe.fssai ? `<div class="cafe-sub">FSSAI: ${data.cafe.fssai}</div>` : ''}
+    <h1 class="cafe-name bold">${escapeHtml(data.cafe.cafeName)}</h1>
+    ${data.cafe.address ? `<div class="cafe-sub">${escapeHtml(data.cafe.address)}</div>` : ''}
+    ${data.cafe.city ? `<div class="cafe-sub">${escapeHtml(data.cafe.city)}</div>` : ''}
+    ${data.cafe.phone ? `<div class="cafe-sub">Ph: ${escapeHtml(data.cafe.phone)}</div>` : ''}
+    ${showGst && data.cafe.gstin ? `<div class="cafe-sub">GSTIN: ${escapeHtml(data.cafe.gstin)}</div>` : ''}
+    ${data.cafe.fssai ? `<div class="cafe-sub">FSSAI: ${escapeHtml(data.cafe.fssai)}</div>` : ''}
   </div>
 
   <div class="dashed"></div>
 
   <div class="meta-row">
-    <span>Bill/Token: <strong class="bold">${data.billNo}</strong></span>
-    <span>${data.orderType}${data.tableNumber ? ` (T-${data.tableNumber})` : ''}</span>
+    <span>Bill/Token: <strong class="bold">${escapeHtml(data.billNo)}</strong></span>
+    <span>${escapeHtml(data.orderType)}${data.tableNumber ? ` (T-${escapeHtml(data.tableNumber)})` : ''}</span>
   </div>
   <div class="meta-row">
-    <span>Date: ${data.date}</span>
-    <span>Time: ${data.time}</span>
+    <span>Date: ${escapeHtml(data.date)}</span>
+    <span>Time: ${escapeHtml(data.time)}</span>
   </div>
   ${data.customerPhone ? `
     <div class="meta-row">
-      <span>Customer: ${data.customerName || 'Guest'}</span>
-      <span>Ph: ${data.customerPhone}</span>
+      <span>Customer: ${escapeHtml(data.customerName || 'Guest')}</span>
+      <span>Ph: ${escapeHtml(data.customerPhone)}</span>
     </div>
   ` : ''}
 
@@ -379,12 +398,12 @@ export const generateThermalReceiptHtml = (data, options = {}) => {
       ${data.items.map(it => `
         <tr>
           <td class="text-left bold">
-            ${it.name}
-            ${it.notes ? `<div style="font-size: 9px; font-weight: normal;">* ${it.notes}</div>` : ''}
+            ${escapeHtml(it.name)}
+            ${it.notes ? `<div style="font-size: 9px; font-weight: normal;">* ${escapeHtml(it.notes)}</div>` : ''}
           </td>
-          <td class="text-right bold">${it.qty}</td>
-          <td class="text-right">${it.price}</td>
-          <td class="text-right bold">${it.total}</td>
+          <td class="text-right bold">${Number(it.qty) || 0}</td>
+          <td class="text-right">${Number(it.price) || 0}</td>
+          <td class="text-right bold">${Number(it.total) || 0}</td>
         </tr>
       `).join('')}
     </tbody>
@@ -429,17 +448,17 @@ export const generateThermalReceiptHtml = (data, options = {}) => {
 
   <div class="meta-row">
     <span>Payment Mode:</span>
-    <span class="bold">${data.paymentMethod}</span>
+    <span class="bold">${escapeHtml(data.paymentMethod)}</span>
   </div>
 
   ${data.cashTendered > 0 ? `
     <div class="meta-row">
       <span>Cash Tendered:</span>
-      <span>₹${data.cashTendered}</span>
+      <span>₹${Number(data.cashTendered) || 0}</span>
     </div>
     <div class="meta-row">
       <span>Change Return:</span>
-      <span class="bold">₹${data.changeDue}</span>
+      <span class="bold">₹${Number(data.changeDue) || 0}</span>
     </div>
   ` : ''}
 
@@ -447,15 +466,15 @@ export const generateThermalReceiptHtml = (data, options = {}) => {
     <div class="dashed"></div>
     <div class="qr-container">
       <div style="font-size: 10px; font-weight: bold; margin-bottom: 2px;">SCAN TO PAY VIA UPI (₹${data.totalAmount.toFixed(2)})</div>
-      <img src="${upiQrUrl}" alt="UPI QR" />
-      <div style="font-size: 9px; margin-top: 2px;">${effectiveUpiId}</div>
+      <img src="${escapeHtml(upiQrUrl)}" alt="UPI QR" />
+      <div style="font-size: 9px; margin-top: 2px;">${escapeHtml(effectiveUpiId)}</div>
     </div>
   ` : ''}
 
   <div class="dashed"></div>
 
   <div class="footer-note">
-    <div class="bold">${data.cafe.footerNote}</div>
+    <div class="bold">${escapeHtml(data.cafe.footerNote)}</div>
     <div style="font-size: 9px; margin-top: 3px; color: #444;">Software: S&S Cafe Enterprise POS</div>
   </div>
 </body>

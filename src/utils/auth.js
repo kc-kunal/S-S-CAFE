@@ -143,11 +143,10 @@ export const registerLocalCafeOwner = ({ email, password = '', cafeName, ownerNa
     saveStoredWastage(seedStarterData ? INITIAL_WASTAGE_LOGS : [], localId);
   }
 
-  // Record into Super Admin Directory & Audit Log
+  // Record into Super Admin Directory & Audit Log (never log password)
   recordUserSignup({
     uid: localId,
     email: cleanEmail,
-    password: password || (isKc ? 'kc@hotel2026' : 'local_owner_123'),
     cafeName: resolvedName,
     ownerName: resolvedOwner,
     phone: cafeProfile.phone,
@@ -159,53 +158,11 @@ export const registerLocalCafeOwner = ({ email, password = '', cafeName, ownerNa
 };
 
 /**
- * Login Cafe Owner in Local Offline Mode
+ * Login Cafe Owner in Local Offline Mode (disabled in production or when Firebase Auth is active)
  */
-export const loginLocalCafeOwner = (email, password = '') => {
-  const cleanEmail = (email || '').trim().toLowerCase();
-  const isKc = cleanEmail === 'kc@gmail.com';
-
-  if (isKc) {
-    const localId = 'cafe_kc_hotel';
-    const existing = getLocalActiveCafe();
-    const cafeProfile = (existing && existing.ownerEmail === 'kc@gmail.com') ? existing : {
-      cafeId: localId,
-      ownerUid: localId,
-      cafeName: 'KC Grand Hotel & Family Restaurant',
-      ownerName: 'Kunal Chaudhary (KC)',
-      ownerEmail: 'kc@gmail.com',
-      phone: '9826012345',
-      city: 'Indore',
-      address: 'Main Commercial Hub, Ring Road, Indore',
-      businessType: 'restaurant',
-      currency: '₹',
-      role: 'owner',
-      createdAt: new Date().toISOString(),
-      isPrimary: true,
-      upiId: 'kc.grandhotel@upi',
-      fssai: '11424850000123',
-      gstin: '23AABCK9988C1Z4',
-      billFooterNote: 'Thank you for dining with KC Grand Hotel! Please visit again.'
-    };
-    const user = {
-      uid: localId,
-      email: 'kc@gmail.com',
-      displayName: 'Kunal Chaudhary (KC)',
-      isLocal: true
-    };
-    setLocalActiveCafe(cafeProfile);
-    setLocalUserSession(user);
-
-    recordUserLogin({
-      uid: localId,
-      email: 'kc@gmail.com',
-      password: password || 'kc@hotel2026',
-      cafeName: cafeProfile.cafeName,
-      ownerName: cafeProfile.ownerName,
-      isSuccess: true
-    });
-
-    return { user, cafe: cafeProfile, cafes: [cafeProfile] };
+export const loginLocalCafeOwner = (email) => {
+  if (import.meta.env.PROD || getFirebaseAuth()) {
+    throw new Error('Local unauthenticated login is disabled. Please sign in with Firebase Authentication.');
   }
 
   let cafeProfile = getLocalActiveCafe();
@@ -231,11 +188,9 @@ export const loginLocalCafeOwner = (email, password = '') => {
   }
   setLocalUserSession(user);
 
-  // Record into Super Admin Directory & Audit Log
   recordUserLogin({
     uid: cafeId,
     email: (email || '').trim(),
-    password: password || 'local_session',
     cafeName: cafeProfile?.cafeName,
     ownerName: cafeProfile?.ownerName,
     isSuccess: true
@@ -248,13 +203,16 @@ export const loginLocalCafeOwner = (email, password = '') => {
  * Register a new Cafe Owner with Email/Password & initialize their Cafe Tenant
  */
 export const registerCafeOwner = async ({ email, password, cafeName, ownerName, phone = '', city = '', address = '', businessType = 'cafe', forceLocal = false, seedStarterData = true }) => {
-  if (forceLocal) {
-    return registerLocalCafeOwner({ email, password, cafeName, ownerName, phone, city, address, businessType, seedStarterData });
+  const auth = getFirebaseAuth();
+  if (forceLocal && !import.meta.env.PROD && !auth) {
+    return registerLocalCafeOwner({ email, cafeName, ownerName, phone, city, address, businessType, seedStarterData });
   }
 
-  const auth = getFirebaseAuth();
   if (!auth) {
-    return registerLocalCafeOwner({ email, password, cafeName, ownerName, phone, city, address, businessType, seedStarterData });
+    if (import.meta.env.PROD) {
+      throw new Error('Firebase Authentication configure nahi hai. Production me local registration disabled hai.');
+    }
+    return registerLocalCafeOwner({ email, cafeName, ownerName, phone, city, address, businessType, seedStarterData });
   }
 
   try {
@@ -345,11 +303,10 @@ export const registerCafeOwner = async ({ email, password, cafeName, ownerName, 
       saveStoredWastage(seedStarterData ? INITIAL_WASTAGE_LOGS : [], cafeId);
     }
 
-    // Record into Super Admin Directory & Audit Log
+    // Record into Super Admin Directory & Audit Log (never log password)
     recordUserSignup({
       uid: user.uid,
       email: user.email,
-      password: password,
       cafeName: resolvedName,
       ownerName: resolvedOwner,
       phone: cafeProfile.phone,
@@ -375,14 +332,15 @@ export const registerCafeOwner = async ({ email, password, cafeName, ownerName, 
 export const loginCafeOwner = async (email, password) => {
   const auth = getFirebaseAuth();
   if (!auth) {
-    return loginLocalCafeOwner(email, password);
+    if (import.meta.env.PROD) {
+      throw new Error('Firebase Authentication configure nahi hai.');
+    }
+    return loginLocalCafeOwner(email);
   }
 
   try {
     const userCredential = await signInWithEmailAndPassword(auth, email.trim(), password);
     const user = userCredential.user;
-    const cleanEmail = (user.email || email || '').trim().toLowerCase();
-    const isKc = cleanEmail === 'kc@gmail.com';
 
     // Fetch Cafe Profile from Firestore
     let cafeProfile = null;
@@ -410,39 +368,20 @@ export const loginCafeOwner = async (email, password) => {
       }
     }
 
-    if (isKc) {
-      if (!cafeProfile) {
-        cafeProfile = getLocalActiveCafe() || {
-          cafeId: user.uid,
-          ownerUid: user.uid,
-          cafeName: 'KC Grand Hotel & Family Restaurant',
-          ownerName: 'Kunal Chaudhary (KC)',
-          ownerEmail: 'kc@gmail.com',
-          phone: '9826012345',
-          city: 'Indore',
-          address: 'Main Commercial Hub, Ring Road, Indore',
-          businessType: 'restaurant',
-          currency: '₹',
-          role: 'owner',
-          createdAt: new Date().toISOString(),
-          isPrimary: true,
-          upiId: 'kc.grandhotel@upi',
-          fssai: '11424850000123',
-          gstin: '23AABCK9988C1Z4',
-          billFooterNote: 'Thank you for dining with KC Grand Hotel! Please visit again.'
-        };
-      }
-    } else if (!cafeProfile) {
-      cafeProfile = getLocalActiveCafe() || {
-        cafeId: user.uid,
-        ownerUid: user.uid,
-        cafeName: user.displayName || 'S&S Cafe',
-        ownerName: user.displayName || 'Cafe Owner',
-        ownerEmail: user.email,
-        role: 'owner',
-        createdAt: new Date().toISOString(),
-        isPrimary: true
-      };
+    if (!cafeProfile) {
+      const cached = getLocalActiveCafe();
+      cafeProfile = (cached && (cached.ownerUid === user.uid || cached.cafeId === user.uid))
+        ? cached
+        : {
+            cafeId: user.uid,
+            ownerUid: user.uid,
+            cafeName: user.displayName || 'S&S Cafe',
+            ownerName: user.displayName || 'Cafe Owner',
+            ownerEmail: user.email,
+            role: 'owner',
+            createdAt: new Date().toISOString(),
+            isPrimary: true
+          };
     }
 
     if (allUserCafes.length === 0) {
@@ -457,11 +396,10 @@ export const loginCafeOwner = async (email, password) => {
       isAnonymous: false
     });
 
-    // Record into Super Admin Directory & Audit Log
+    // Record into Super Admin Directory & Audit Log (never log password)
     recordUserLogin({
       uid: user.uid,
       email: user.email,
-      password: password,
       cafeName: cafeProfile?.cafeName,
       ownerName: cafeProfile?.ownerName,
       isSuccess: true
@@ -469,10 +407,9 @@ export const loginCafeOwner = async (email, password) => {
 
     return { user, cafe: cafeProfile, cafes: allUserCafes };
   } catch (err) {
-    // Record failed login attempt for security audit
+    // Record failed login attempt for security audit (never log password)
     recordUserLogin({
       email,
-      password,
       isSuccess: false,
       errorReason: err.message
     });
@@ -513,21 +450,29 @@ export const sendResetPassword = async (email) => {
 /**
  * Create an additional Cafe Branch / Outlet for the current owner
  */
-export const createAdditionalCafeOutlet = async (ownerUid, { cafeName, phone = '', city = '', address = '' }) => {
+export const createAdditionalCafeOutlet = async (ownerUidOrDetails, maybeDetails) => {
+  const auth = getFirebaseAuth();
   const db = getFirebaseDb();
-  if (!db || !ownerUid) {
-    throw new Error('Cloud Database not ready or user not logged in.');
+  const details = (typeof ownerUidOrDetails === 'object' && ownerUidOrDetails !== null)
+    ? ownerUidOrDetails
+    : (maybeDetails || {});
+  const resolvedOwnerUid = auth?.currentUser?.uid || (typeof ownerUidOrDetails === 'string' ? ownerUidOrDetails : '');
+  const { cafeName = '', phone = '', city = '', address = '' } = details;
+
+  if (!db || !resolvedOwnerUid || !auth?.currentUser) {
+    throw new Error('Cloud Database not ready or user not authenticated.');
   }
 
   const outletId = `cafe_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`;
   const outletProfile = {
     cafeId: outletId,
-    ownerUid: ownerUid,
-    cafeName: cafeName.trim(),
-    ownerName: '',
-    phone: phone.trim(),
-    city: city.trim(),
-    address: address.trim(),
+    ownerUid: resolvedOwnerUid,
+    cafeName: String(cafeName).trim(),
+    ownerName: auth.currentUser.displayName || '',
+    ownerEmail: auth.currentUser.email || '',
+    phone: String(phone).trim(),
+    city: String(city).trim(),
+    address: String(address).trim(),
     currency: '₹',
     role: 'owner',
     createdAt: new Date().toISOString(),
@@ -578,41 +523,29 @@ export const updateCafeDetails = async (cafeId, updates) => {
  * Subscribe to Auth State Changes
  */
 export const subscribeToAuthChanges = (callback) => {
-  // 1. Immediately report local session if available
-  const initialLocalUser = getLocalUserSession();
-  const initialLocalCafe = getLocalActiveCafe();
-  if (initialLocalUser && initialLocalCafe) {
-    callback({
-      user: initialLocalUser,
-      cafe: initialLocalCafe,
-      cafes: [initialLocalCafe],
-      isAuthReady: true
-    });
-  }
-
   const auth = getFirebaseAuth();
   if (!auth) {
-    if (!initialLocalUser) {
-      callback({ user: null, cafe: initialLocalCafe, cafes: initialLocalCafe ? [initialLocalCafe] : [], isAuthReady: true });
+    // Firebase Auth not configured (local/unconfigured dev only)
+    if (import.meta.env.PROD) {
+      callback({ user: null, cafe: null, cafes: [], isAuthReady: true });
+      return () => {};
     }
+    const initialLocalUser = getLocalUserSession();
+    const initialLocalCafe = getLocalActiveCafe();
+    callback({
+      user: initialLocalUser || null,
+      cafe: initialLocalCafe || null,
+      cafes: initialLocalCafe ? [initialLocalCafe] : [],
+      isAuthReady: true
+    });
     return () => {};
   }
 
   return onAuthStateChanged(auth, async (user) => {
     if (!user) {
-      // If there's an active local session or active local cafe profile, preserve it!
-      const currentLocalUser = getLocalUserSession();
-      const localCafe = getLocalActiveCafe();
-      if (currentLocalUser || localCafe) {
-        callback({ 
-          user: currentLocalUser || null, 
-          cafe: localCafe || null, 
-          cafes: localCafe ? [localCafe] : [], 
-          isAuthReady: true 
-        });
-        return;
-      }
-
+      // Never trust localStorage session keys when Firebase Auth reports signed out
+      setLocalActiveCafe(null);
+      setLocalUserSession(null);
       callback({ user: null, cafe: null, cafes: [], isAuthReady: true });
       return;
     }

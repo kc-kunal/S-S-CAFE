@@ -176,29 +176,9 @@ export default function AdminCatalogModal({ isOpen, onClose, targetUser }) {
     setShowBulkPaste(false);
     setWorkerDb(null);
     setCloudUnlocked(false);
-    const savedPwd = targetUser.password && !String(targetUser.password).includes('•') ? targetUser.password : '';
-    setUnlockPassword(savedPwd);
+    setUnlockPassword('');
 
-    const init = async () => {
-      // Auto-unlock Firebase worker silently if Admin Directory already holds owner password
-      if (savedPwd && targetUser.email) {
-        const worker = getWorkerInstances();
-        if (worker) {
-          try {
-            await signInWithEmailAndPassword(worker.auth, targetUser.email.trim(), savedPwd);
-            setWorkerDb(worker.db);
-            setCloudUnlocked(true);
-            setNeedsCloudUnlock(false);
-            await fetchUserCatalog(worker.db);
-            return;
-          } catch (e) {
-            // Fall back to manual unlock bar if password changed
-          }
-        }
-      }
-      await fetchUserCatalog();
-    };
-    init();
+    fetchUserCatalog();
   }, [isOpen, targetCafeId]);
 
   const handleUnlockCloud = async (e) => {

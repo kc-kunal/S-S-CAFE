@@ -1482,7 +1482,7 @@ export const getStoredOverheadConfig = (cafeId = currentCafeId) => {
   try {
     const key = getScopedKey(OVERHEAD_CONFIG_KEY, cafeId);
     let data = localStorage.getItem(key);
-    if (!data && cafeId !== 'default') {
+    if (!data && (!cafeId || cafeId === 'default')) {
       data = localStorage.getItem(OVERHEAD_CONFIG_KEY);
     }
     return data ? { ...DEFAULT_OVERHEAD_CONFIG, ...JSON.parse(data) } : DEFAULT_OVERHEAD_CONFIG;
@@ -1584,12 +1584,13 @@ export const getStoredSettlements = (cafeId = currentCafeId) => {
   try {
     const key = getScopedKey(AGGREGATOR_SETTLEMENTS_STORAGE_KEY, cafeId);
     let data = localStorage.getItem(key);
-    if (!data && cafeId !== 'default') {
+    if (!data && (!cafeId || cafeId === 'default')) {
       data = localStorage.getItem(AGGREGATOR_SETTLEMENTS_STORAGE_KEY);
     }
-    if (!data) return INITIAL_AGGREGATOR_SETTLEMENTS;
+    const allowDemoPresets = (!cafeId || cafeId === 'default') && !isCleanSlateActive(cafeId);
+    if (!data) return allowDemoPresets ? INITIAL_AGGREGATOR_SETTLEMENTS : [];
     const parsed = JSON.parse(data);
-    if (!Array.isArray(parsed)) return INITIAL_AGGREGATOR_SETTLEMENTS;
+    if (!Array.isArray(parsed)) return allowDemoPresets ? INITIAL_AGGREGATOR_SETTLEMENTS : [];
     
     // Auto-remove dummy or orphaned test settlements so real sales are never suppressed
     const cleaned = parsed.filter(s => {
@@ -1613,7 +1614,8 @@ export const getStoredSettlements = (cafeId = currentCafeId) => {
     }
     return cleaned;
   } catch (e) {
-    return INITIAL_AGGREGATOR_SETTLEMENTS;
+    const allowDemoPresets = (!cafeId || cafeId === 'default') && !isCleanSlateActive(cafeId);
+    return allowDemoPresets ? INITIAL_AGGREGATOR_SETTLEMENTS : [];
   }
 };
 
@@ -1674,15 +1676,20 @@ export const INITIAL_KHATA_LEDGER = [
 ];
 
 export const getStoredKhata = (cafeId = currentCafeId) => {
+  const allowDemoPresets = (!cafeId || cafeId === 'default') && !isCleanSlateActive(cafeId);
   try {
     const key = getScopedKey(KHATA_STORAGE_KEY, cafeId);
     let data = localStorage.getItem(key);
-    if (!data && cafeId !== 'default') {
+    if (!data && (!cafeId || cafeId === 'default')) {
       data = localStorage.getItem(KHATA_STORAGE_KEY);
     }
-    return data ? JSON.parse(data) : INITIAL_KHATA_LEDGER;
+    if (data !== null) {
+      const parsed = JSON.parse(data);
+      return Array.isArray(parsed) ? parsed : (allowDemoPresets ? INITIAL_KHATA_LEDGER : []);
+    }
+    return allowDemoPresets ? INITIAL_KHATA_LEDGER : [];
   } catch (e) {
-    return INITIAL_KHATA_LEDGER;
+    return allowDemoPresets ? INITIAL_KHATA_LEDGER : [];
   }
 };
 
@@ -1726,15 +1733,20 @@ export const INITIAL_DAY_CLOSINGS = [
 ];
 
 export const getStoredDayClosings = (cafeId = currentCafeId) => {
+  const allowDemoPresets = (!cafeId || cafeId === 'default') && !isCleanSlateActive(cafeId);
   try {
     const key = getScopedKey(DAY_CLOSING_STORAGE_KEY, cafeId);
     let data = localStorage.getItem(key);
-    if (!data && cafeId !== 'default') {
+    if (!data && (!cafeId || cafeId === 'default')) {
       data = localStorage.getItem(DAY_CLOSING_STORAGE_KEY);
     }
-    return data ? JSON.parse(data) : INITIAL_DAY_CLOSINGS;
+    if (data !== null) {
+      const parsed = JSON.parse(data);
+      return Array.isArray(parsed) ? parsed : (allowDemoPresets ? INITIAL_DAY_CLOSINGS : []);
+    }
+    return allowDemoPresets ? INITIAL_DAY_CLOSINGS : [];
   } catch (e) {
-    return INITIAL_DAY_CLOSINGS;
+    return allowDemoPresets ? INITIAL_DAY_CLOSINGS : [];
   }
 };
 

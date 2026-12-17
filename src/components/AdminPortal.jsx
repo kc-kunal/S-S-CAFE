@@ -1,24 +1,15 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   ShieldCheck,
-  ShieldAlert,
-  KeyRound,
   Lock,
   Unlock,
-  Eye,
-  EyeOff,
   Search,
   UserCheck,
   UserX,
-  ExternalLink,
   Download,
   Plus,
   Trash2,
-  Edit3,
   RefreshCw,
-  Smartphone,
-  Laptop,
-  CheckCircle2,
   AlertTriangle,
   ArrowLeft,
   LogOut,
@@ -26,41 +17,50 @@ import {
   Users,
   Activity,
   CreditCard,
-  Sparkles,
-  Copy,
-  Check,
-  Building,
-  Calendar,
   Clock,
-  ChevronRight,
-  Sliders,
   DollarSign,
   UtensilsCrossed
 } from 'lucide-react';
+import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import AdminCatalogModal from './AdminCatalogModal';
+import { getFirebaseAuth } from '../utils/firebase';
 import {
   getAdminUsers,
   getAdminLoginHistory,
   updateAdminUser,
   deleteAdminUser,
-  verifyMasterAdmin,
-  getMasterAdminConfig,
-  updateMasterAdminConfig,
   recordUserSignup
 } from '../utils/adminAudit';
-import { setLocalActiveCafe, setLocalUserSession } from '../utils/auth';
 
-export default function AdminPortal({ onExit, onSwitchCafe }) {
-  // Master Admin Authentication State
-  const [isAuthenticated, setIsAuthenticated] = useState(() => {
-    return sessionStorage.getItem('ss_super_admin_authenticated') === 'true';
-  });
-  const [adminUsername, setAdminUsername] = useState('admin');
+const CONFIGURED_SUPER_ADMIN_UID = (import.meta.env.VITE_SUPER_ADMIN_UID || '').trim();
+
+const verifySuperAdminToken = async (firebaseUser) => {
+  if (!firebaseUser) return false;
+  try {
+    const tokenResult = await firebaseUser.getIdTokenResult();
+    if (tokenResult?.claims?.superAdmin === true) {
+      return true;
+    }
+    if (CONFIGURED_SUPER_ADMIN_UID && firebaseUser.uid === CONFIGURED_SUPER_ADMIN_UID) {
+      return true;
+    }
+  } catch (e) {
+    console.warn('Could not verify super admin token:', e);
+  }
+  return false;
+};
+
+export default function AdminPortal({ onExit }) {
+  // Master Admin Authentication State (verified via Firebase Auth + superAdmin claim / configured UID)
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isCheckingAuth, setIsCheckingAuth] = useState(true);
+  const [adminEmail, setAdminEmail] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
   const [authError, setAuthError] = useState('');
+  const [authLoading, setAuthLoading] = useState(false);
 
   // Main Dashboard State
-  const [activeTab, setActiveTab] = useState('users'); // 'users' | 'logins' | 'plans' | 'settings'
+  const [activeTab, setActiveTab] = useState('users'); // 'users' | 'logins' | 'plans'
   const [users, setUsers] = useState([]);
   const [loginLogs, setLoginLogs] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -68,26 +68,50 @@ export default function AdminPortal({ onExit, onSwitchCafe }) {
   const [statusFilter, setStatusFilter] = useState('all');
   const [planFilter, setPlanFilter] = useState('all');
 
-  // Password visibility map (userId -> boolean)
-  const [revealedPasswords, setRevealedPasswords] = useState({});
-  const [copiedId, setCopiedId] = useState(null);
-
   // New Cafe Modal State
   const [isAddUserOpen, setIsAddUserOpen] = useState(false);
   const [newUserForm, setNewUserForm] = useState({
     cafeName: '',
     ownerName: '',
     email: '',
-    password: '',
     phone: '',
     city: '',
     plan: 'Pro Growth'
   });
 
-  // Settings state
-  const [masterConfig, setMasterConfig] = useState(getMasterAdminConfig());
-  const [settingsMsg, setSettingsMsg] = useState(null);
   const [catalogUser, setCatalogUser] = useState(null);
+
+  // Clear legacy session flag on mount and listen to Firebase Auth
+  useEffect(() => {
+    try {
+      sessionStorage.removeItem('ss_super_admin_authenticated');
+    } catch {}
+
+    const auth = getFirebaseAuth();
+    if (!auth) {
+      setIsAuthenticated(false);
+      setIsCheckingAuth(false);
+      return () => {};
+    }
+
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      if (!user) {
+        setIsAuthenticated(false);
+        setIsCheckingAuth(false);
+        return;
+      }
+      const allowed = await verifySuperAdminToken(user);
+      setIsAuthenticated(allowed);
+      if (!allowed) {
+        setAuthError('Access Denied: Super Admin privileges (custom claim `superAdmin`) required.');
+      } else {
+        setAuthError('');
+      }
+      setIsCheckingAuth(false);
+    });
+
+    return () => unsub();
+  }, []);
 
   // Load Admin Data
   const loadData = async () => {
@@ -112,35 +136,45 @@ export default function AdminPortal({ onExit, onSwitchCafe }) {
     }
   }, [isAuthenticated]);
 
-  // Handle Master Admin Login
-  const handleAdminLogin = (e) => {
+  // Handle Super Admin Login via Firebase Auth
+  const handleAdminLogin = async (e) => {
     e.preventDefault();
     setAuthError('');
-    if (verifyMasterAdmin(adminUsername, adminPassword)) {
-      sessionStorage.setItem('ss_super_admin_authenticated', 'true');
+
+    const auth = getFirebaseAuth();
+    if (!auth) {
+      setAuthError('Firebase Auth configured nahi hai.');
+      return;
+    }
+
+    setAuthLoading(true);
+    try {
+      const cred = await signInWithEmailAndPassword(auth, adminEmail.trim(), adminPassword);
+      const allowed = await verifySuperAdminToken(cred.user);
+      if (!allowed) {
+        await signOut(auth);
+        setIsAuthenticated(false);
+        setAuthError('Access Denied: Is account ke paas Super Admin claim nahi hai.');
+        return;
+      }
       setIsAuthenticated(true);
+      setAdminPassword('');
       loadData();
-    } else {
-      setAuthError('Galat Admin Username ya Password! Kripya dobara check karein.');
+    } catch (err) {
+      setAuthError('Login failed: Galat email/password ya permissions nahi hain.');
+    } finally {
+      setAuthLoading(false);
     }
   };
 
-  const handleAdminLogout = () => {
-    sessionStorage.removeItem('ss_super_admin_authenticated');
+  const handleAdminLogout = async () => {
+    try {
+      sessionStorage.removeItem('ss_super_admin_authenticated');
+      const auth = getFirebaseAuth();
+      if (auth) await signOut(auth);
+    } catch {}
     setIsAuthenticated(false);
     setAdminPassword('');
-  };
-
-  // Toggle password visibility
-  const togglePasswordReveal = (id) => {
-    setRevealedPasswords(prev => ({ ...prev, [id]: !prev[id] }));
-  };
-
-  // Copy password to clipboard
-  const handleCopyPassword = (id, pwd) => {
-    navigator.clipboard.writeText(pwd || '');
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 2000);
   };
 
   // Toggle user active status
@@ -148,12 +182,6 @@ export default function AdminPortal({ onExit, onSwitchCafe }) {
     const nextStatus = user.status === 'suspended' ? 'active' : 'suspended';
     await updateAdminUser(user.uid || user.id, { status: nextStatus });
     setUsers(prev => prev.map(u => (u.uid === user.uid || u.id === user.id) ? { ...u, status: nextStatus } : u));
-  };
-
-  // Change user subscription plan
-  const handleChangePlan = async (user, newPlan) => {
-    await updateAdminUser(user.uid || user.id, { plan: newPlan });
-    setUsers(prev => prev.map(u => (u.uid === user.uid || u.id === user.id) ? { ...u, plan: newPlan } : u));
   };
 
   // Delete user
@@ -165,49 +193,11 @@ export default function AdminPortal({ onExit, onSwitchCafe }) {
     setUsers(prev => prev.filter(u => u.uid !== user.uid && u.id !== user.id));
   };
 
-  // Impersonate / Login as this cafe
-  const handleImpersonateCafe = (user) => {
-    const isRestaurant = (user.businessType === 'restaurant') ||
-      (user.email || '').toLowerCase() === 'kc@gmail.com' ||
-      /hotel|restaurant|dhaba/i.test(user.cafeName || '');
-
-    const cafeProfile = {
-      cafeId: user.uid || user.id,
-      ownerUid: user.uid || user.id,
-      cafeName: user.cafeName,
-      ownerName: user.ownerName,
-      ownerEmail: user.email,
-      phone: user.phone || '',
-      city: user.city || '',
-      businessType: isRestaurant ? 'restaurant' : 'cafe',
-      currency: '₹',
-      role: 'owner',
-      createdAt: user.registeredAt || new Date().toISOString(),
-      isPrimary: true
-    };
-    const userSession = {
-      uid: user.uid || user.id,
-      email: user.email,
-      displayName: user.ownerName || user.cafeName,
-      isAnonymous: false
-    };
-
-    setLocalActiveCafe(cafeProfile);
-    setLocalUserSession(userSession);
-
-    if (onSwitchCafe) {
-      onSwitchCafe(cafeProfile);
-    }
-    if (onExit) {
-      onExit();
-    }
-  };
-
-  // Add New Cafe Manually
+  // Add New Cafe Metadata Entry Manually (no passwords collected)
   const handleCreateUser = async (e) => {
     e.preventDefault();
-    if (!newUserForm.cafeName || !newUserForm.email || !newUserForm.password) {
-      alert('Kripya Cafe Name, Email aur Password bharein!');
+    if (!newUserForm.cafeName || !newUserForm.email) {
+      alert('Kripya Cafe Name aur Email bharein!');
       return;
     }
     const created = await recordUserSignup(newUserForm);
@@ -217,21 +207,10 @@ export default function AdminPortal({ onExit, onSwitchCafe }) {
       cafeName: '',
       ownerName: '',
       email: '',
-      password: '',
       phone: '',
       city: '',
       plan: 'Pro Growth'
     });
-  };
-
-  // Save Master Settings
-  const handleSaveMasterSettings = (e) => {
-    e.preventDefault();
-    const updated = updateMasterAdminConfig(masterConfig);
-    if (updated) {
-      setSettingsMsg({ type: 'success', text: '✅ Master Admin credentials successfully update ho gaye!' });
-      setTimeout(() => setSettingsMsg(null), 3500);
-    }
   };
 
   // Filtered Users
@@ -252,15 +231,14 @@ export default function AdminPortal({ onExit, onSwitchCafe }) {
     });
   }, [users, searchQuery, statusFilter, planFilter]);
 
-  // Export Users to CSV
+  // Export Users to CSV (zero password fields)
   const handleExportCSV = () => {
     if (users.length === 0) return;
-    const headers = ['Cafe Name', 'Owner Name', 'Email', 'Password', 'Phone', 'City', 'Plan', 'Status', 'Registered Date', 'Last Login', 'Login Count'];
+    const headers = ['Cafe Name', 'Owner Name', 'Email', 'Phone', 'City', 'Plan', 'Status', 'Registered Date', 'Last Login', 'Login Count'];
     const rows = users.map(u => [
       `"${u.cafeName || ''}"`,
       `"${u.ownerName || ''}"`,
       `"${u.email || ''}"`,
-      `"${u.password || ''}"`,
       `"${u.phone || ''}"`,
       `"${u.city || ''}"`,
       `"${u.plan || 'Pro Growth'}"`,
@@ -280,14 +258,22 @@ export default function AdminPortal({ onExit, onSwitchCafe }) {
     document.body.removeChild(link);
   };
 
+  if (isCheckingAuth) {
+    return (
+      <div className="min-h-screen bg-stone-950 text-stone-200 flex items-center justify-center p-4 text-sm font-bold">
+        Verifying Super Admin session...
+      </div>
+    );
+  }
+
   // =========================================================================
-  // 1. GATEWAY SCREEN (IF NOT YET AUTHENTICATED AS MASTER ADMIN)
+  // 1. GATEWAY SCREEN (FIREBASE AUTH + SUPER ADMIN PRIVILEGE REQUIRED)
   // =========================================================================
   if (!isAuthenticated) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-stone-950 via-slate-950 to-stone-900 text-stone-100 flex items-center justify-center p-4">
         <div className="w-full max-w-md bg-stone-900/90 backdrop-blur-xl border border-stone-800 rounded-3xl p-6 sm:p-8 shadow-2xl relative overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-          
+
           {/* Ambient Glow */}
           <div className="absolute -top-24 -right-24 w-48 h-48 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
           <div className="absolute -bottom-24 -left-24 w-48 h-48 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
@@ -301,7 +287,7 @@ export default function AdminPortal({ onExit, onSwitchCafe }) {
               Super Admin Gateway
             </h1>
             <p className="text-xs text-stone-400">
-              S&S Cafe Enterprise Master Control & User Directory
+              Firebase Authenticated Super Admin Access Only
             </p>
             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-300 text-[10px] font-extrabold uppercase tracking-widest mt-1">
               <Lock className="w-3 h-3" />
@@ -321,15 +307,15 @@ export default function AdminPortal({ onExit, onSwitchCafe }) {
           <form onSubmit={handleAdminLogin} className="space-y-4">
             <div>
               <label className="block text-xs font-extrabold text-stone-400 uppercase tracking-wider mb-1.5">
-                Master Admin Username / Email
+                Super Admin Firebase Email
               </label>
               <div className="relative">
                 <input
-                  type="text"
+                  type="email"
                   required
-                  value={adminUsername}
-                  onChange={(e) => setAdminUsername(e.target.value)}
-                  placeholder="admin@sscafe.com or admin"
+                  value={adminEmail}
+                  onChange={(e) => setAdminEmail(e.target.value)}
+                  placeholder="superadmin@yourdomain.com"
                   className="w-full px-4 py-3 bg-stone-950 border border-stone-800 rounded-2xl text-xs sm:text-sm font-bold text-white focus:outline-none focus:ring-2 focus:ring-amber-500/30"
                 />
               </div>
@@ -337,7 +323,7 @@ export default function AdminPortal({ onExit, onSwitchCafe }) {
 
             <div>
               <label className="block text-xs font-extrabold text-stone-400 uppercase tracking-wider mb-1.5">
-                Master Password or Security PIN
+                Password
               </label>
               <div className="relative">
                 <input
@@ -345,33 +331,19 @@ export default function AdminPortal({ onExit, onSwitchCafe }) {
                   required
                   value={adminPassword}
                   onChange={(e) => setAdminPassword(e.target.value)}
-                  placeholder="Master Admin Password (Default: admin)"
+                  placeholder="Enter Firebase password"
                   className="w-full px-4 py-3 bg-stone-950 border border-stone-800 rounded-2xl text-xs sm:text-sm font-bold text-white focus:outline-none focus:ring-2 focus:ring-amber-500/30"
                 />
               </div>
             </div>
 
-            {/* Quick Demo Autofill Helper */}
-            <div className="p-3 bg-stone-950/70 border border-stone-800/80 rounded-xl text-[11px] text-stone-400 flex items-center justify-between">
-              <span>Default Key: <strong>admin</strong> / <strong>admin</strong></span>
-              <button
-                type="button"
-                onClick={() => {
-                  setAdminUsername('admin');
-                  setAdminPassword('admin');
-                }}
-                className="text-amber-400 hover:text-amber-300 font-bold underline cursor-pointer"
-              >
-                Autofill
-              </button>
-            </div>
-
             <button
               type="submit"
-              className="w-full py-3.5 bg-gradient-to-r from-amber-500 via-amber-600 to-amber-700 hover:from-amber-400 hover:to-amber-600 text-stone-950 rounded-2xl font-black text-xs sm:text-sm uppercase tracking-wider shadow-lg shadow-amber-500/25 transition-all cursor-pointer active:scale-98 flex items-center justify-center gap-2"
+              disabled={authLoading}
+              className="w-full py-3.5 bg-gradient-to-r from-amber-500 via-amber-600 to-amber-700 hover:from-amber-400 hover:to-amber-600 disabled:opacity-60 text-stone-950 rounded-2xl font-black text-xs sm:text-sm uppercase tracking-wider shadow-lg shadow-amber-500/25 transition-all cursor-pointer active:scale-98 flex items-center justify-center gap-2"
             >
               <Unlock className="w-4 h-4" />
-              <span>Unlock Admin Portal</span>
+              <span>{authLoading ? 'Verifying...' : 'Verify & Open Admin Portal'}</span>
             </button>
           </form>
 
@@ -415,7 +387,7 @@ export default function AdminPortal({ onExit, onSwitchCafe }) {
                   <span>ROOT ADMIN</span>
                 </span>
               </div>
-              <p className="text-[11px] text-stone-400">Master Directory • Passwords & IDs • Activity Audit Stream</p>
+              <p className="text-[11px] text-stone-400">Master Directory • Activity Audit Stream</p>
             </div>
           </div>
 
@@ -504,10 +476,9 @@ export default function AdminPortal({ onExit, onSwitchCafe }) {
         {/* TABS SELECTOR */}
         <div className="bg-stone-900 border border-stone-800 p-1.5 rounded-2xl flex items-center gap-1.5 overflow-x-auto scrollbar-none">
           {[
-            { id: 'users', label: '👥 Registered Cafes & Passwords', badge: users.length },
+            { id: 'users', label: '👥 Registered Cafes', badge: users.length },
             { id: 'logins', label: '📋 Live Login Audit Trail', badge: loginLogs.length },
-            { id: 'plans', label: '💳 Subscription Plans', badge: null },
-            { id: 'settings', label: '⚙️ Master Admin Security', badge: null }
+            { id: 'plans', label: '💳 Subscription Plans', badge: null }
           ].map(tab => (
             <button
               key={tab.id}
@@ -604,7 +575,6 @@ export default function AdminPortal({ onExit, onSwitchCafe }) {
                   <tr>
                     <th className="px-4 py-3">Cafe & Owner</th>
                     <th className="px-4 py-3">Login Email / Auth ID</th>
-                    <th className="px-4 py-3">Captured Password</th>
                     <th className="px-4 py-3">Phone & City</th>
                     <th className="px-4 py-3">Plan / Status</th>
                     <th className="px-4 py-3">Activity</th>
@@ -614,13 +584,12 @@ export default function AdminPortal({ onExit, onSwitchCafe }) {
                 <tbody className="divide-y divide-stone-800/60 font-medium">
                   {filteredUsers.length === 0 ? (
                     <tr>
-                      <td colSpan="7" className="text-center py-8 text-stone-500 text-xs">
+                      <td colSpan="6" className="text-center py-8 text-stone-500 text-xs">
                         Koi bhi registered user ya cafe nahi mila.
                       </td>
                     </tr>
                   ) : (
                     filteredUsers.map((user) => {
-                      const isPwdVisible = !!revealedPasswords[user.uid || user.id];
                       return (
                         <tr key={user.uid || user.id} className="hover:bg-stone-800/40 transition-colors">
                           
@@ -642,36 +611,6 @@ export default function AdminPortal({ onExit, onSwitchCafe }) {
                             <div className="text-amber-300 font-bold text-[11px]">{user.email}</div>
                             <div className="text-[9px] text-stone-500 truncate max-w-[120px]" title={user.uid}>
                               ID: {user.uid ? user.uid.slice(0, 14) : 'local'}...
-                            </div>
-                          </td>
-
-                          {/* Password */}
-                          <td className="px-4 py-3">
-                            <div className="inline-flex items-center gap-1.5 bg-stone-950 px-2.5 py-1 rounded-xl border border-stone-800">
-                              <KeyRound className="w-3 h-3 text-amber-500 shrink-0" />
-                              <span className="font-mono font-bold text-xs text-amber-200">
-                                {isPwdVisible ? (user.password || 'N/A') : '••••••••••••'}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => togglePasswordReveal(user.uid || user.id)}
-                                className="p-1 hover:text-white text-stone-400 transition-colors cursor-pointer"
-                                title={isPwdVisible ? 'Hide Password' : 'Show Password'}
-                              >
-                                {isPwdVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleCopyPassword(user.uid || user.id, user.password)}
-                                className="p-1 hover:text-emerald-400 text-stone-400 transition-colors cursor-pointer"
-                                title="Copy Password"
-                              >
-                                {copiedId === (user.uid || user.id) ? (
-                                  <Check className="w-3.5 h-3.5 text-emerald-400" />
-                                ) : (
-                                  <Copy className="w-3.5 h-3.5" />
-                                )}
-                              </button>
                             </div>
                           </td>
 
@@ -726,17 +665,6 @@ export default function AdminPortal({ onExit, onSwitchCafe }) {
                               >
                                 <UtensilsCrossed className="w-3 h-3" />
                                 <span>Menu & Stock</span>
-                              </button>
-
-                              {/* Impersonate / Login as Cafe */}
-                              <button
-                                type="button"
-                                onClick={() => handleImpersonateCafe(user)}
-                                className="px-2.5 py-1 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 rounded-lg font-bold text-[10px] flex items-center gap-1 cursor-pointer transition-colors"
-                                title="Login & open this Cafe's POS dashboard"
-                              >
-                                <ExternalLink className="w-3 h-3" />
-                                <span>Login As Cafe</span>
                               </button>
 
                               {/* Toggle Status */}
@@ -801,7 +729,6 @@ export default function AdminPortal({ onExit, onSwitchCafe }) {
                   <tr>
                     <th className="px-4 py-3">Timestamp</th>
                     <th className="px-4 py-3">User Email & Cafe</th>
-                    <th className="px-4 py-3">Captured Credential</th>
                     <th className="px-4 py-3">Event Type</th>
                     <th className="px-4 py-3">Device / Client</th>
                     <th className="px-4 py-3 text-right">Status</th>
@@ -817,9 +744,6 @@ export default function AdminPortal({ onExit, onSwitchCafe }) {
                       <td className="px-4 py-3">
                         <div className="font-bold text-white">{log.email}</div>
                         <div className="text-[10px] text-stone-400">{log.cafeName || 'Cafe Account'}</div>
-                      </td>
-                      <td className="px-4 py-3 font-mono text-[11px] text-amber-200">
-                        {log.password || '••••••••'}
                       </td>
                       <td className="px-4 py-3 text-stone-300">
                         <span className="bg-stone-950 px-2 py-0.5 rounded-md border border-stone-800 font-semibold text-[10px]">
@@ -920,89 +844,6 @@ export default function AdminPortal({ onExit, onSwitchCafe }) {
           </div>
         )}
 
-        {/* ================================================================= */}
-        {/* TAB 4: MASTER ADMIN SECURITY & SETTINGS                           */}
-        {/* ================================================================= */}
-        {activeTab === 'settings' && (
-          <div className="bg-stone-900 border border-stone-800 rounded-3xl p-4 sm:p-6 space-y-6 shadow-sm">
-            <div>
-              <h3 className="text-sm font-bold text-amber-100 flex items-center gap-2">
-                <KeyRound className="w-4 h-4 text-amber-400" />
-                <span>Super Admin Security & Master Credentials</span>
-              </h3>
-              <p className="text-xs text-stone-400">Change your master login ID, password, or security PIN for `/admin`</p>
-            </div>
-
-            {settingsMsg && (
-              <div className="p-3 bg-emerald-500/20 border border-emerald-500/40 rounded-2xl text-emerald-300 text-xs font-bold">
-                {settingsMsg.text}
-              </div>
-            )}
-
-            <form onSubmit={handleSaveMasterSettings} className="space-y-4 max-w-xl">
-              <div>
-                <label className="block text-xs font-extrabold text-stone-400 uppercase tracking-wider mb-1">
-                  Master Admin Email
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={masterConfig.adminEmail}
-                  onChange={(e) => setMasterConfig({ ...masterConfig, adminEmail: e.target.value })}
-                  className="w-full px-4 py-2.5 bg-stone-950 border border-stone-800 rounded-xl text-xs font-bold text-white focus:outline-none focus:ring-1 focus:ring-amber-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-extrabold text-stone-400 uppercase tracking-wider mb-1">
-                  Master Admin Username
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={masterConfig.adminUsername}
-                  onChange={(e) => setMasterConfig({ ...masterConfig, adminUsername: e.target.value })}
-                  className="w-full px-4 py-2.5 bg-stone-950 border border-stone-800 rounded-xl text-xs font-bold text-white focus:outline-none focus:ring-1 focus:ring-amber-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-extrabold text-stone-400 uppercase tracking-wider mb-1">
-                  Master Admin Password
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={masterConfig.adminPassword}
-                  onChange={(e) => setMasterConfig({ ...masterConfig, adminPassword: e.target.value })}
-                  className="w-full px-4 py-2.5 bg-stone-950 border border-stone-800 rounded-xl text-xs font-bold font-mono text-amber-300 focus:outline-none focus:ring-1 focus:ring-amber-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-extrabold text-stone-400 uppercase tracking-wider mb-1">
-                  Master Admin PIN (4-Digit Quick Code)
-                </label>
-                <input
-                  type="text"
-                  maxLength="6"
-                  required
-                  value={masterConfig.adminPin}
-                  onChange={(e) => setMasterConfig({ ...masterConfig, adminPin: e.target.value })}
-                  className="w-48 px-4 py-2.5 bg-stone-950 border border-stone-800 rounded-xl text-xs font-bold font-mono text-amber-300 focus:outline-none focus:ring-1 focus:ring-amber-500"
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="px-6 py-2.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-stone-950 rounded-xl text-xs font-black uppercase tracking-wider shadow-md shadow-amber-500/20 cursor-pointer"
-              >
-                Save Master Credentials
-              </button>
-            </form>
-          </div>
-        )}
-
       </main>
 
       {/* =================================================================== */}
@@ -1059,18 +900,6 @@ export default function AdminPortal({ onExit, onSwitchCafe }) {
                   onChange={(e) => setNewUserForm({ ...newUserForm, email: e.target.value })}
                   placeholder="owner@cafe.com"
                   className="w-full px-3 py-2 bg-stone-950 border border-stone-800 rounded-xl text-white font-bold"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-stone-400 mb-1">Password *</label>
-                <input
-                  type="text"
-                  required
-                  value={newUserForm.password}
-                  onChange={(e) => setNewUserForm({ ...newUserForm, password: e.target.value })}
-                  placeholder="Create password for owner"
-                  className="w-full px-3 py-2 bg-stone-950 border border-stone-800 rounded-xl text-amber-300 font-mono font-bold"
                 />
               </div>
 

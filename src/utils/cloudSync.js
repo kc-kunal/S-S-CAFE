@@ -14,13 +14,39 @@ import { getCurrentCafeId, isCleanSlateActive, saveStoredInventory, saveStoredPr
 // Production Firestore Collections
 export const COLLECTIONS = {
   MENU: 'cafe_menu',
+  PUBLIC_MENU: 'cafe_public_menu',
   INVENTORY: 'cafe_inventory',
   SALES: 'cafe_sales',
   PROCUREMENT: 'cafe_procurement',
   EXPENSES: 'cafe_expenses',
   WASTAGE: 'cafe_wastage',
   DINING_ORDERS: 'cafe_dining_orders',
+  KHATA: 'cafe_khata',
+  DAY_CLOSINGS: 'cafe_day_closings',
+  SETTLEMENTS: 'cafe_settlements',
+  DELETED_SALES: 'cafe_deleted_sales',
+  SETTINGS: 'cafe_settings',
   LEGACY: 'cafe_management'
+};
+
+// Sanitize a menu item into a strictly customer-safe public projection (zero costPrice / recipe / margins)
+export const toPublicMenuItem = (item) => {
+  if (!item || !item.id) return null;
+  const sellingPrice = Number(item.sellingPrice ?? item.price ?? 0) || 0;
+  return sanitizeFirestoreData({
+    id: String(item.id),
+    name: String(item.name || '').trim(),
+    category: String(item.category || 'Menu').trim(),
+    sellingPrice,
+    price: sellingPrice,
+    isAvailable: item.isAvailable !== false,
+    isVeg: item.isVeg !== undefined ? Boolean(item.isVeg) : (item.veg !== undefined ? Boolean(item.veg) : undefined),
+    description: item.description || '',
+    imageUrl: item.imageUrl || item.image || '',
+    portion: item.portion || '',
+    unit: item.unit || '',
+    _lastSynced: item._lastSynced || new Date().toISOString()
+  });
 };
 
 // Tenant Scoped References
@@ -279,7 +305,21 @@ const syncCollectionItems = async (collectionName, items, cafeId = getCurrentCaf
 // ==========================================
 
 export const syncCloudMenu = async (items, cafeId = getCurrentCafeId()) => {
-  return syncCollectionItems(COLLECTIONS.MENU, items, cafeId);
+  const ok = await syncCollectionItems(COLLECTIONS.MENU, items, cafeId);
+  if (cafeId && cafeId !== 'default' && Array.isArray(items) && items.length > 0) {
+    const publicItems = items.map(toPublicMenuItem).filter(Boolean);
+    if (publicItems.length > 0) {
+      syncCollectionItems(COLLECTIONS.PUBLIC_MENU, publicItems, cafeId).catch(() => {});
+    }
+  }
+  return ok;
+};
+
+export const syncPublicMenuFromMenu = async (items = [], cafeId = getCurrentCafeId()) => {
+  if (!cafeId || cafeId === 'default' || !Array.isArray(items) || items.length === 0) return true;
+  const publicItems = items.map(toPublicMenuItem).filter(Boolean);
+  if (publicItems.length === 0) return true;
+  return syncCollectionItems(COLLECTIONS.PUBLIC_MENU, publicItems, cafeId);
 };
 
 export const syncCloudInventory = async (items, cafeId = getCurrentCafeId()) => {
@@ -302,6 +342,39 @@ export const syncCloudWastage = async (items, cafeId = getCurrentCafeId()) => {
   return syncCollectionItems(COLLECTIONS.WASTAGE, items, cafeId);
 };
 
+export const syncCloudKhata = async (items, cafeId = getCurrentCafeId()) => {
+  return syncCollectionItems(COLLECTIONS.KHATA, items, cafeId);
+};
+
+export const syncCloudDayClosings = async (items, cafeId = getCurrentCafeId()) => {
+  return syncCollectionItems(COLLECTIONS.DAY_CLOSINGS, items, cafeId);
+};
+
+export const syncCloudSettlements = async (items, cafeId = getCurrentCafeId()) => {
+  return syncCollectionItems(COLLECTIONS.SETTLEMENTS, items, cafeId);
+};
+
+export const syncCloudDeletedSales = async (items, cafeId = getCurrentCafeId()) => {
+  return syncCollectionItems(COLLECTIONS.DELETED_SALES, items, cafeId);
+};
+
+export const syncCloudSettings = async (settingsData = {}, cafeId = getCurrentCafeId()) => {
+  const db = getFirebaseDb();
+  if (!db || !cafeId || cafeId === 'default') return false;
+  try {
+    const clean = sanitizeFirestoreData({
+      ...settingsData,
+      id: 'config',
+      _lastSynced: new Date().toISOString()
+    });
+    await setDoc(getScopedDocRef(db, COLLECTIONS.SETTINGS, 'config', cafeId), clean, { merge: true });
+    return true;
+  } catch (err) {
+    console.error('Error syncing cloud settings:', err);
+    return false;
+  }
+};
+
 // ==========================================
 // 2. Granular Fast CRUD Sync Methods
 // ==========================================
@@ -312,8 +385,23 @@ export const deleteSingleSale = (saleId, cafeId = getCurrentCafeId()) => deleteS
 export const syncSingleInventory = (item, cafeId = getCurrentCafeId()) => upsertSingleDoc(COLLECTIONS.INVENTORY, item, cafeId);
 export const deleteSingleInventory = (itemId, cafeId = getCurrentCafeId()) => deleteSingleDoc(COLLECTIONS.INVENTORY, itemId, cafeId);
 
-export const syncSingleMenuItem = (item, cafeId = getCurrentCafeId()) => upsertSingleDoc(COLLECTIONS.MENU, item, cafeId);
-export const deleteSingleMenuItem = (itemId, cafeId = getCurrentCafeId()) => deleteSingleDoc(COLLECTIONS.MENU, itemId, cafeId);
+export const syncSingleMenuItem = async (item, cafeId = getCurrentCafeId()) => {
+  const ok = await upsertSingleDoc(COLLECTIONS.MENU, item, cafeId);
+  if (cafeId && cafeId !== 'default') {
+    const pubItem = toPublicMenuItem(item);
+    if (pubItem) {
+      upsertSingleDoc(COLLECTIONS.PUBLIC_MENU, pubItem, cafeId).catch(() => {});
+    }
+  }
+  return ok;
+};
+export const deleteSingleMenuItem = async (itemId, cafeId = getCurrentCafeId()) => {
+  const ok = await deleteSingleDoc(COLLECTIONS.MENU, itemId, cafeId);
+  if (cafeId && cafeId !== 'default') {
+    deleteSingleDoc(COLLECTIONS.PUBLIC_MENU, itemId, cafeId).catch(() => {});
+  }
+  return ok;
+};
 
 export const syncSingleProcurement = (proc, cafeId = getCurrentCafeId()) => upsertSingleDoc(COLLECTIONS.PROCUREMENT, proc, cafeId);
 export const deleteSingleProcurement = (procId, cafeId = getCurrentCafeId()) => deleteSingleDoc(COLLECTIONS.PROCUREMENT, procId, cafeId);
@@ -323,6 +411,18 @@ export const deleteSingleExpense = (expId, cafeId = getCurrentCafeId()) => delet
 
 export const syncSingleWastage = (waste, cafeId = getCurrentCafeId()) => upsertSingleDoc(COLLECTIONS.WASTAGE, waste, cafeId);
 export const deleteSingleWastage = (wasteId, cafeId = getCurrentCafeId()) => deleteSingleDoc(COLLECTIONS.WASTAGE, wasteId, cafeId);
+
+export const syncSingleKhata = (tx, cafeId = getCurrentCafeId()) => upsertSingleDoc(COLLECTIONS.KHATA, tx, cafeId);
+export const deleteSingleKhata = (txId, cafeId = getCurrentCafeId()) => deleteSingleDoc(COLLECTIONS.KHATA, txId, cafeId);
+
+export const syncSingleDayClosing = (closing, cafeId = getCurrentCafeId()) => upsertSingleDoc(COLLECTIONS.DAY_CLOSINGS, closing, cafeId);
+export const deleteSingleDayClosing = (closingId, cafeId = getCurrentCafeId()) => deleteSingleDoc(COLLECTIONS.DAY_CLOSINGS, closingId, cafeId);
+
+export const syncSingleSettlement = (settlement, cafeId = getCurrentCafeId()) => upsertSingleDoc(COLLECTIONS.SETTLEMENTS, settlement, cafeId);
+export const deleteSingleSettlement = (settlementId, cafeId = getCurrentCafeId()) => deleteSingleDoc(COLLECTIONS.SETTLEMENTS, settlementId, cafeId);
+
+export const syncSingleDeletedSale = (sale, cafeId = getCurrentCafeId()) => upsertSingleDoc(COLLECTIONS.DELETED_SALES, sale, cafeId);
+export const deleteSingleDeletedSale = (saleId, cafeId = getCurrentCafeId()) => deleteSingleDoc(COLLECTIONS.DELETED_SALES, saleId, cafeId);
 
 export const syncCloudDiningOrders = async (items, cafeId = getCurrentCafeId()) => {
   return syncCollectionItems(COLLECTIONS.DINING_ORDERS, items, cafeId);
@@ -339,15 +439,35 @@ export const fetchAllCloudData = async (cafeId = getCurrentCafeId()) => {
   if (!db) return null;
 
   try {
-    // 1. Query individual production collections
-    const [menuSnap, invSnap, salesSnap, procSnap, expSnap, wasteSnap, diningSnap] = await Promise.all([
+    // 1. Query tenant-scoped production collections
+    const [
+      menuSnap,
+      invSnap,
+      salesSnap,
+      procSnap,
+      expSnap,
+      wasteSnap,
+      diningSnap,
+      khataSnap,
+      closingsSnap,
+      settlementsSnap,
+      deletedSalesSnap,
+      settingsSnap
+    ] = await Promise.all([
       getDocs(getScopedCollectionRef(db, COLLECTIONS.MENU, cafeId)),
       getDocs(getScopedCollectionRef(db, COLLECTIONS.INVENTORY, cafeId)),
       getDocs(getScopedCollectionRef(db, COLLECTIONS.SALES, cafeId)),
       getDocs(getScopedCollectionRef(db, COLLECTIONS.PROCUREMENT, cafeId)),
       getDocs(getScopedCollectionRef(db, COLLECTIONS.EXPENSES, cafeId)),
       getDocs(getScopedCollectionRef(db, COLLECTIONS.WASTAGE, cafeId)),
-      getDocs(getScopedCollectionRef(db, COLLECTIONS.DINING_ORDERS, cafeId))
+      getDocs(getScopedCollectionRef(db, COLLECTIONS.DINING_ORDERS, cafeId)),
+      getDocs(getScopedCollectionRef(db, COLLECTIONS.KHATA, cafeId)),
+      getDocs(getScopedCollectionRef(db, COLLECTIONS.DAY_CLOSINGS, cafeId)),
+      getDocs(getScopedCollectionRef(db, COLLECTIONS.SETTLEMENTS, cafeId)),
+      getDocs(getScopedCollectionRef(db, COLLECTIONS.DELETED_SALES, cafeId)),
+      cafeId && cafeId !== 'default'
+        ? getDoc(getScopedDocRef(db, COLLECTIONS.SETTINGS, 'config', cafeId)).catch(() => null)
+        : Promise.resolve(null)
     ]);
 
     const mapCloudSnap = (snap) =>
@@ -363,82 +483,21 @@ export const fetchAllCloudData = async (cafeId = getCurrentCafeId()) => {
       procurement: mapCloudSnap(procSnap),
       expenses: mapCloudSnap(expSnap),
       wastage: mapCloudSnap(wasteSnap),
-      diningOrders: mapCloudSnap(diningSnap)
+      diningOrders: mapCloudSnap(diningSnap),
+      khata: mapCloudSnap(khataSnap),
+      dayClosings: mapCloudSnap(closingsSnap),
+      settlements: mapCloudSnap(settlementsSnap),
+      deletedSales: mapCloudSnap(deletedSalesSnap),
+      settings: settingsSnap && settingsSnap.exists() ? settingsSnap.data() : null
     };
 
-    // Only auto-restore sample friend inventory/procurement for 'default' demo mode when not clean-slate
+    // Only auto-restore local sample inventory/procurement for 'default' demo mode when not clean-slate
     const allowDefaultSampleFallback = cafeId === 'default' && !isCleanSlateActive(cafeId);
-
     if (allowDefaultSampleFallback && (!result.inventory || result.inventory.length === 0)) {
-      try {
-        const rootInvSnap = await getDocs(collection(db, COLLECTIONS.INVENTORY));
-        if (!rootInvSnap.empty) {
-          const rootInv = mapCloudSnap(rootInvSnap);
-          result.inventory = rootInv;
-          syncCloudInventory(rootInv, cafeId);
-        } else {
-          result.inventory = [...FRIEND_REAL_INVENTORY_ITEMS];
-        }
-      } catch (e) {
-        console.warn('Fallback to friend real inventory snapshot:', e);
-        result.inventory = [...FRIEND_REAL_INVENTORY_ITEMS];
-      }
+      result.inventory = [...FRIEND_REAL_INVENTORY_ITEMS];
     }
-
     if (allowDefaultSampleFallback && (!result.procurement || result.procurement.length === 0)) {
-      try {
-        const rootProcSnap = await getDocs(collection(db, COLLECTIONS.PROCUREMENT));
-        if (!rootProcSnap.empty) {
-          const rootProc = mapCloudSnap(rootProcSnap);
-          result.procurement = rootProc;
-          syncCloudProcurement(rootProc, cafeId);
-        } else {
-          result.procurement = [...FRIEND_REAL_PROCUREMENT_LOGS];
-        }
-      } catch (e) {
-        console.warn('Fallback to friend real procurement snapshot:', e);
-        result.procurement = [...FRIEND_REAL_PROCUREMENT_LOGS];
-      }
-    }
-
-    // 2. Backward compatibility: If modern collections are empty and cafeId is default, check legacy single document
-    const hasModernData = Object.values(result).some(arr => arr && arr.length > 0);
-
-    if (!hasModernData && cafeId === 'default') {
-      const [legMenu, legInv, legSales, legProc, legExp, legWaste] = await Promise.all([
-        getDoc(doc(db, COLLECTIONS.LEGACY, 'menu')),
-        getDoc(doc(db, COLLECTIONS.LEGACY, 'inventory')),
-        getDoc(doc(db, COLLECTIONS.LEGACY, 'sales')),
-        getDoc(doc(db, COLLECTIONS.LEGACY, 'procurement')),
-        getDoc(doc(db, COLLECTIONS.LEGACY, 'expenses')),
-        getDoc(doc(db, COLLECTIONS.LEGACY, 'wastage'))
-      ]);
-
-      const legacyData = {
-        menu: legMenu.exists() ? legMenu.data().items : null,
-        inventory: legInv.exists() ? legInv.data().items : null,
-        sales: legSales.exists() ? legSales.data().items : null,
-        procurement: legProc.exists() ? legProc.data().items : null,
-        expenses: legExp.exists() ? legExp.data().items : null,
-        wastage: legWaste.exists() ? legWaste.data().items : null
-      };
-
-      const hasLegacyData = Object.values(legacyData).some(arr => arr && arr.length > 0);
-      if (hasLegacyData) {
-        // Auto-migrate legacy data to modern collections in the background
-        console.log('🔄 Migrating legacy Firebase single-document data to modern collections...');
-        uploadAllLocalToCloud(
-          legacyData.menu || [],
-          legacyData.inventory || [],
-          legacyData.sales || [],
-          legacyData.procurement || [],
-          legacyData.expenses || [],
-          legacyData.wastage || [],
-          cafeId
-        ).catch(err => console.error('Auto-migration error:', err));
-
-        return legacyData;
-      }
+      result.procurement = [...FRIEND_REAL_PROCUREMENT_LOGS];
     }
 
     return result;
@@ -530,6 +589,56 @@ export const subscribeToCloudData = (callbacks = {}, cafeId = getCurrentCafeId()
       }, (err) => console.error('Dining orders real-time error:', err));
       unsubscribers.push(unsub);
     }
+
+    // Khata Ledger Real-Time Listener
+    if (callbacks.onKhataUpdate) {
+      const unsub = onSnapshot(getScopedCollectionRef(db, COLLECTIONS.KHATA, cafeId), (snapshot) => {
+        const items = mapSnap(snapshot);
+        items.sort((a, b) => (b.createdAt || b.date || '').localeCompare(a.createdAt || a.date || ''));
+        callbacks.onKhataUpdate(items);
+      }, (err) => console.error('Khata real-time error:', err));
+      unsubscribers.push(unsub);
+    }
+
+    // Day Closings Real-Time Listener
+    if (callbacks.onDayClosingsUpdate) {
+      const unsub = onSnapshot(getScopedCollectionRef(db, COLLECTIONS.DAY_CLOSINGS, cafeId), (snapshot) => {
+        const items = mapSnap(snapshot);
+        items.sort((a, b) => (b.timestamp || b.date || '').localeCompare(a.timestamp || a.date || ''));
+        callbacks.onDayClosingsUpdate(items);
+      }, (err) => console.error('Day closings real-time error:', err));
+      unsubscribers.push(unsub);
+    }
+
+    // Settlements Real-Time Listener
+    if (callbacks.onSettlementsUpdate) {
+      const unsub = onSnapshot(getScopedCollectionRef(db, COLLECTIONS.SETTLEMENTS, cafeId), (snapshot) => {
+        const items = mapSnap(snapshot);
+        items.sort((a, b) => (b.createdAt || b.settledDate || '').localeCompare(a.createdAt || a.settledDate || ''));
+        callbacks.onSettlementsUpdate(items);
+      }, (err) => console.error('Settlements real-time error:', err));
+      unsubscribers.push(unsub);
+    }
+
+    // Deleted Sales Trash Real-Time Listener
+    if (callbacks.onDeletedSalesUpdate) {
+      const unsub = onSnapshot(getScopedCollectionRef(db, COLLECTIONS.DELETED_SALES, cafeId), (snapshot) => {
+        const items = mapSnap(snapshot);
+        items.sort((a, b) => (b.deletedAt || b.date || '').localeCompare(a.deletedAt || a.date || ''));
+        callbacks.onDeletedSalesUpdate(items);
+      }, (err) => console.error('Deleted sales real-time error:', err));
+      unsubscribers.push(unsub);
+    }
+
+    // Cafe Settings Real-Time Listener (Owner PIN, overheads)
+    if (callbacks.onSettingsUpdate && cafeId && cafeId !== 'default') {
+      const unsub = onSnapshot(getScopedDocRef(db, COLLECTIONS.SETTINGS, 'config', cafeId), (snapshot) => {
+        if (snapshot.exists()) {
+          callbacks.onSettingsUpdate(snapshot.data());
+        }
+      }, (err) => console.error('Settings real-time error:', err));
+      unsubscribers.push(unsub);
+    }
   } catch (e) {
     console.error('Failed to setup real-time cloud subscriptions:', e);
   }
@@ -556,7 +665,8 @@ export const uploadAllLocalToCloud = async (
   procurement = [],
   expenses = [],
   wastage = [],
-  cafeId = getCurrentCafeId()
+  cafeId = getCurrentCafeId(),
+  extra = {}
 ) => {
   const db = getFirebaseDb();
   if (!db) {
@@ -570,6 +680,10 @@ export const uploadAllLocalToCloud = async (
   if (procurement && procurement.length > 0) tasks.push(syncCloudProcurement(procurement, cafeId));
   if (expenses && expenses.length > 0) tasks.push(syncCloudExpenses(expenses, cafeId));
   if (wastage && wastage.length > 0) tasks.push(syncCloudWastage(wastage, cafeId));
+  if (extra?.khata && extra.khata.length > 0) tasks.push(syncCloudKhata(extra.khata, cafeId));
+  if (extra?.dayClosings && extra.dayClosings.length > 0) tasks.push(syncCloudDayClosings(extra.dayClosings, cafeId));
+  if (extra?.settlements && extra.settlements.length > 0) tasks.push(syncCloudSettlements(extra.settlements, cafeId));
+  if (extra?.deletedSales && extra.deletedSales.length > 0) tasks.push(syncCloudDeletedSales(extra.deletedSales, cafeId));
 
   await Promise.all(tasks);
   return true;
@@ -582,7 +696,7 @@ export const uploadAllLocalToCloud = async (
 export const exportCafeDataToJson = (data) => {
   const payload = {
     exportDate: new Date().toISOString(),
-    version: '2.0',
+    version: '3.0',
     appName: 'S&S Cafe Enterprise POS',
     data: {
       menu: data.menu || [],
@@ -590,7 +704,12 @@ export const exportCafeDataToJson = (data) => {
       sales: data.sales || [],
       procurement: data.procurement || [],
       expenses: data.expenses || [],
-      wastage: data.wastage || []
+      wastage: data.wastage || [],
+      diningOrders: data.diningOrders || [],
+      khata: data.khata || [],
+      dayClosings: data.dayClosings || [],
+      settlements: data.settlements || [],
+      deletedSales: data.deletedSales || []
     }
   };
 
@@ -626,7 +745,10 @@ export const wipeCloudTenantCollections = async (cafeId = getCurrentCafeId(), op
   const shouldClearPurchases = clearProcurement || clearPurchases;
 
   const targetCollections = [];
-  if (clearMenu) targetCollections.push(COLLECTIONS.MENU);
+  if (clearMenu) {
+    targetCollections.push(COLLECTIONS.MENU);
+    targetCollections.push(COLLECTIONS.PUBLIC_MENU);
+  }
   if (clearInventory) targetCollections.push(COLLECTIONS.INVENTORY);
   if (shouldClearPurchases) targetCollections.push(COLLECTIONS.PROCUREMENT);
   if (clearWastage) targetCollections.push(COLLECTIONS.WASTAGE);
@@ -800,23 +922,10 @@ export const FRIEND_REAL_PROCUREMENT_LOGS = [
 
 export const restoreFriendRealData = async (cafeId = getCurrentCafeId()) => {
   const db = getFirebaseDb();
-  let invItems = [...FRIEND_REAL_INVENTORY_ITEMS];
-  let procItems = [...FRIEND_REAL_PROCUREMENT_LOGS];
+  const invItems = [...FRIEND_REAL_INVENTORY_ITEMS];
+  const procItems = [...FRIEND_REAL_PROCUREMENT_LOGS];
 
   if (db) {
-    try {
-      const rootInvSnap = await getDocs(collection(db, COLLECTIONS.INVENTORY));
-      if (!rootInvSnap.empty) {
-        invItems = rootInvSnap.docs.map(d => ({ ...d.data(), id: d.id }));
-      }
-      const rootProcSnap = await getDocs(collection(db, COLLECTIONS.PROCUREMENT));
-      if (!rootProcSnap.empty) {
-        procItems = rootProcSnap.docs.map(d => ({ ...d.data(), id: d.id }));
-      }
-    } catch (e) {
-      console.warn('Could not read root collections, using cached real data snapshot:', e);
-    }
-
     // Save to tenant cloud collections
     await Promise.all([
       syncCloudInventory(invItems, cafeId),

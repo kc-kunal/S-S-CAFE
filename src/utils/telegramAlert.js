@@ -2,30 +2,34 @@ import { getCurrentCafeId } from './storage';
 
 /**
  * S&S Cafe Automated Telegram Alert Engine
- * Multi-Tenant Scoped: Low stock alerts & live Dine-In table orders sent directly to Cafe Owner's Telegram.
- * 100% Free, Official Telegram Bot API, Instant Push Notifications, No redirects.
+ * Sends alerts through trusted backend `/api/telegram` (Cloudflare Pages Function)
+ * so Telegram Bot tokens are NEVER bundled into client JavaScript.
  */
 
 const ALERT_CONFIG_KEY = 'ss_cafe_telegram_alert_config_v3';
 const ALERT_HISTORY_KEY = 'ss_cafe_telegram_alert_history_v3';
 
-// Default configuration with environment variables support
 const DEFAULT_CONFIG = {
   isEnabled: true,
-  telegramBotToken: import.meta.env.VITE_TELEGRAM_BOT_TOKEN || '',
-  telegramChatId: import.meta.env.VITE_TELEGRAM_CHAT_ID || '',
-  ownerPhone: import.meta.env.VITE_OWNER_PHONE || '',
+  useServerDefaultBot: true,
+  telegramBotToken: '',
+  telegramChatId: '',
+  ownerPhone: '',
   reorderQuantity: 20
 };
 
-// Retrieve configuration with multi-tenant isolation per cafe
+const escapeTelegramHtml = (value) => {
+  if (value === null || value === undefined) return '';
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+};
+
+// Retrieve configuration with multi-tenant isolation per cafe (never reads VITE_TELEGRAM_BOT_TOKEN)
 export const getAlertConfig = (cafeId) => {
   const activeId = cafeId || (typeof getCurrentCafeId === 'function' ? getCurrentCafeId() : 'default');
   const scopedKey = `${ALERT_CONFIG_KEY}_${activeId}`;
-
-  const envBotToken = import.meta.env.VITE_TELEGRAM_BOT_TOKEN || '';
-  const envChatId = import.meta.env.VITE_TELEGRAM_CHAT_ID || '';
-  const envOwnerPhone = import.meta.env.VITE_OWNER_PHONE || '';
 
   try {
     let raw = localStorage.getItem(scopedKey);
@@ -37,9 +41,8 @@ export const getAlertConfig = (cafeId) => {
       return {
         ...DEFAULT_CONFIG,
         ...parsed,
-        telegramBotToken: parsed.telegramBotToken || envBotToken || '',
-        telegramChatId: parsed.telegramChatId || envChatId || '',
-        ownerPhone: parsed.ownerPhone || envOwnerPhone || '',
+        telegramBotToken: parsed.telegramBotToken || '',
+        telegramChatId: parsed.telegramChatId || '',
         isEnabled: parsed.isEnabled !== false
       };
     }
@@ -47,13 +50,7 @@ export const getAlertConfig = (cafeId) => {
     console.error('Error loading alert config:', e);
   }
 
-  return {
-    ...DEFAULT_CONFIG,
-    telegramBotToken: envBotToken,
-    telegramChatId: envChatId,
-    ownerPhone: envOwnerPhone,
-    isEnabled: true
-  };
+  return { ...DEFAULT_CONFIG };
 };
 
 // Save configuration with multi-tenant isolation per cafe
@@ -81,7 +78,7 @@ const canAlertItem = (itemId, currentStock) => {
     const fourHours = 4 * 60 * 60 * 1000;
 
     if (lastAlert && (now - lastAlert.timestamp < fourHours) && lastAlert.stock === currentStock) {
-      return false; // Already alerted recently
+      return false;
     }
 
     return true;
@@ -103,35 +100,40 @@ const recordAlertSent = (itemId, currentStock) => {
 };
 
 /**
- * Send background alert to Cafe Owner via Official Telegram Bot API
- * 100% reliable, official CORS-enabled API, Zero-Redirect.
+ * Send background alert to Cafe Owner via server-side `/api/telegram` endpoint.
+ * Never embeds bot token in client bundle or calls Telegram directly from browser.
  */
 export const sendTelegramAlert = async (botToken, chatId, message) => {
-  if (!botToken || !chatId) {
-    return { success: false, error: 'Telegram Bot Token ya Chat ID missing hai' };
+  if (!message || !String(message).trim()) {
+    return { success: false, error: 'Alert message empty hai' };
   }
 
-  const cleanToken = botToken.trim();
-  const cleanChatId = chatId.trim();
+  const cleanToken = typeof botToken === 'string' ? botToken.trim() : '';
+  const cleanChatId = typeof chatId === 'string' ? chatId.trim() : '';
 
   try {
-    const response = await fetch(`https://api.telegram.org/bot${cleanToken}/sendMessage`, {
+    const response = await fetch('/api/telegram', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        chat_id: cleanChatId,
-        text: message,
-        parse_mode: 'HTML'
+        chatId: cleanChatId || undefined,
+        botToken: cleanToken || undefined,
+        message: String(message),
+        parseMode: 'HTML'
       })
     });
 
+    if (response.status === 404) {
+      return { success: false, error: 'Server endpoint `/api/telegram` live Cloudflare Pages par chalega.' };
+    }
+
     const data = await response.json();
-    if (data.ok) {
+    if (response.ok && data?.success) {
       return { success: true };
     }
-    return { success: false, error: data.description || 'Telegram API Error' };
+    return { success: false, error: data?.error || 'Telegram backend error' };
   } catch (err) {
     console.error('Telegram notification error:', err);
     return { success: false, error: err.message };
@@ -140,12 +142,11 @@ export const sendTelegramAlert = async (botToken, chatId, message) => {
 
 /**
  * Core background evaluator: Automatically triggers when item stock <= reorderLevel
- * Fired during POS sales with zero button clicks required from counter staff.
  */
 export const triggerAutomaticStockAlerts = async (inventoryItems = [], cafeId = null) => {
   const config = getAlertConfig(cafeId);
-  if (!config.isEnabled || !config.telegramBotToken || !config.telegramChatId) {
-    return []; // Auto alerts not configured or disabled
+  if (!config.isEnabled) {
+    return [];
   }
 
   const lowStockItems = inventoryItems.filter(item => {
@@ -158,13 +159,13 @@ export const triggerAutomaticStockAlerts = async (inventoryItems = [], cafeId = 
   const sentAlerts = [];
 
   for (const item of lowStockItems) {
-    const alertMessage = 
+    const alertMessage =
       `🚨 <b>CAFE STOCK ALERT!</b>\n` +
       `━━━━━━━━━━━━━━━━━━━━\n` +
-      `⚠️ <b>${item.materialName}</b> khatam hone wala hai!\n` +
-      `• <b>Current Stock Left:</b> ${item.currentStock} ${item.unit || 'Piece'}\n` +
-      `• <b>Reorder Limit:</b> ${item.reorderLevel || 5} ${item.unit || 'Piece'}\n` +
-      `• <b>Category:</b> ${item.category || 'General'}\n` +
+      `⚠️ <b>${escapeTelegramHtml(item.materialName)}</b> khatam hone wala hai!\n` +
+      `• <b>Current Stock Left:</b> ${Number(item.currentStock) || 0} ${escapeTelegramHtml(item.unit || 'Piece')}\n` +
+      `• <b>Reorder Limit:</b> ${Number(item.reorderLevel) || 5} ${escapeTelegramHtml(item.unit || 'Piece')}\n` +
+      `• <b>Category:</b> ${escapeTelegramHtml(item.category || 'General')}\n` +
       `• <b>Status:</b> Urgent Purchase Needed!\n` +
       `━━━━━━━━━━━━━━━━━━━━\n` +
       `<i>Automated ERP Alert</i>`;
@@ -184,23 +185,25 @@ export const triggerAutomaticStockAlerts = async (inventoryItems = [], cafeId = 
  */
 export const sendTelegramNewOrderAlert = async (order, cafeId = null) => {
   const config = getAlertConfig(cafeId);
-  if (!config.telegramBotToken || !config.telegramChatId) {
-    return { success: false, reason: 'Telegram not configured' };
+  if (!config.isEnabled) {
+    return { success: false, reason: 'Telegram alerts disabled' };
   }
 
-  const itemsList = (order.items || []).map(i => `• <b>${i.quantity || i.qty}x ${i.name || i.itemName}</b> — ₹${(i.price || 0) * (i.quantity || i.qty || 1)}`).join('\n');
+  const itemsList = (order.items || [])
+    .map(i => `• <b>${Number(i.quantity || i.qty) || 1}x ${escapeTelegramHtml(i.name || i.itemName)}</b> — ₹${(Number(i.price) || 0) * (Number(i.quantity || i.qty) || 1)}`)
+    .join('\n');
   const now = new Date();
   const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-  const message = 
+  const message =
     `🔔 <b>NEW DINE-IN ORDER RECEIVED!</b>\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `🪑 <b>Table:</b> ${order.tableNumber ? `Table #${order.tableNumber}` : 'Dine-In'}\n` +
-    `🆔 <b>Order ID:</b> #${order.id ? String(order.id).slice(-6).toUpperCase() : 'ORD'}\n` +
-    `🕒 <b>Time:</b> ${timeStr}\n` +
-    `💰 <b>Total Bill:</b> ₹${order.totalAmount}\n` +
-    (order.customerNotes ? `📝 <b>Special Note:</b> <i>"${order.customerNotes}"</i>\n` : '') +
-    (order.customerName ? `👤 <b>Customer:</b> ${order.customerName}\n` : '') +
+    `🪑 <b>Table:</b> ${order.tableNumber ? `Table #${escapeTelegramHtml(order.tableNumber)}` : 'Dine-In'}\n` +
+    `🆔 <b>Order ID:</b> #${order.id ? escapeTelegramHtml(String(order.id).slice(-6).toUpperCase()) : 'ORD'}\n` +
+    `🕒 <b>Time:</b> ${escapeTelegramHtml(timeStr)}\n` +
+    `💰 <b>Total Bill:</b> ₹${Number(order.totalAmount) || 0}\n` +
+    (order.customerNotes ? `📝 <b>Special Note:</b> <i>"${escapeTelegramHtml(order.customerNotes)}"</i>\n` : '') +
+    (order.customerName ? `👤 <b>Customer:</b> ${escapeTelegramHtml(order.customerName)}\n` : '') +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `<b>Dishes Ordered:</b>\n${itemsList}\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
@@ -210,7 +213,7 @@ export const sendTelegramNewOrderAlert = async (order, cafeId = null) => {
 };
 
 // Safe compatibility stubs
-export const formatPhoneNumber = (phone) => '';
+export const formatPhoneNumber = () => '';
 export const generateOwnerStockAlertLink = () => '';
 export const generateVendorOrderLink = () => '';
 export const generateCustomerWhatsAppOrderLink = () => '';

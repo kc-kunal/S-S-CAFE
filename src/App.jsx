@@ -73,15 +73,23 @@ import { isFirebaseConfigured } from './utils/firebase';
 import {
   COLLECTIONS,
   syncCloudMenu,
+  syncPublicMenuFromMenu,
   syncCloudInventory,
   syncCloudSales,
   syncCloudProcurement,
   syncCloudExpenses,
   syncCloudWastage,
+  syncCloudSettings,
+  syncCloudSettlements,
+  syncCloudDeletedSales,
   syncSingleMenuItem,
   syncSingleInventory,
   syncSingleSale,
   syncSingleDiningOrder,
+  syncSingleKhata,
+  syncSingleDayClosing,
+  syncSingleSettlement,
+  syncSingleDeletedSale,
   deleteSingleDiningOrder,
   deleteSingleSale,
   deleteSingleProcurement,
@@ -89,6 +97,8 @@ import {
   deleteSingleWastage,
   deleteSingleInventory,
   deleteSingleMenuItem,
+  deleteSingleSettlement,
+  deleteSingleDeletedSale,
   fetchAllCloudData,
   fetchCloudCafeProfile,
   subscribeToCloudData,
@@ -96,6 +106,13 @@ import {
   wipeCloudTenantCollections,
   restoreFriendRealData
 } from './utils/cloudSync';
+import {
+  fetchPublicQrMenu,
+  placeQrOrderApi,
+  fetchQrOrderStatusApi,
+  cancelQrOrderApi,
+  updateQrPaymentStatusApi
+} from './utils/qrClient';
 import AggregatorSettlementModal from './components/AggregatorSettlementModal';
 import { PieChart, ShoppingBag, PackageCheck, Coffee, CheckCircle2, Plus, Boxes, Receipt, UtensilsCrossed, Bike, Sparkles, Trash2, User, Menu, X } from 'lucide-react';
 
@@ -164,16 +181,27 @@ export default function App() {
   });
 
   const activeIdOnBoot = currentCafe?.cafeId || 'default';
+  const isBootQrCustomer = (() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('table')) return true;
+      if (window.location.hash) {
+        const hashParams = new URLSearchParams(window.location.hash.replace(/^#\/?/, '').replace(/^order\??/, ''));
+        return Boolean(hashParams.get('table'));
+      }
+    } catch {}
+    return false;
+  })();
 
-  // Synchronously load stored states on boot to ensure zero data loss on page refresh
-  const [menuItems, setMenuItems] = useState(() => getStoredMenu(activeIdOnBoot));
-  const [salesLogs, setSalesLogs] = useState(() => getStoredSales(activeIdOnBoot));
-  const [deletedSalesLogs, setDeletedSalesLogs] = useState(() => getStoredDeletedSales(activeIdOnBoot));
-  const [procurementLogs, setProcurementLogs] = useState(() => getStoredProcurement(activeIdOnBoot));
-  const [inventoryItems, setInventoryItems] = useState(() => getStoredInventory(activeIdOnBoot));
-  const [expenses, setExpenses] = useState(() => getStoredExpenses(activeIdOnBoot));
-  const [wastageLogs, setWastageLogs] = useState(() => getStoredWastage(activeIdOnBoot));
-  const [settlements, setSettlements] = useState(() => getStoredSettlements(activeIdOnBoot));
+  // Synchronously load stored states on boot ONLY when not in public customer QR mode
+  const [menuItems, setMenuItems] = useState(() => (isBootQrCustomer ? [] : getStoredMenu(activeIdOnBoot)));
+  const [salesLogs, setSalesLogs] = useState(() => (isBootQrCustomer ? [] : getStoredSales(activeIdOnBoot)));
+  const [deletedSalesLogs, setDeletedSalesLogs] = useState(() => (isBootQrCustomer ? [] : getStoredDeletedSales(activeIdOnBoot)));
+  const [procurementLogs, setProcurementLogs] = useState(() => (isBootQrCustomer ? [] : getStoredProcurement(activeIdOnBoot)));
+  const [inventoryItems, setInventoryItems] = useState(() => (isBootQrCustomer ? [] : getStoredInventory(activeIdOnBoot)));
+  const [expenses, setExpenses] = useState(() => (isBootQrCustomer ? [] : getStoredExpenses(activeIdOnBoot)));
+  const [wastageLogs, setWastageLogs] = useState(() => (isBootQrCustomer ? [] : getStoredWastage(activeIdOnBoot)));
+  const [settlements, setSettlements] = useState(() => (isBootQrCustomer ? [] : getStoredSettlements(activeIdOnBoot)));
   const [isAggregatorModalOpen, setIsAggregatorModalOpen] = useState(false);
   const [aggregatorModalPlatform, setAggregatorModalPlatform] = useState('Swiggy');
   const [aggregatorModalTab, setAggregatorModalTab] = useState('orders');
@@ -195,6 +223,7 @@ export default function App() {
 
   // Auto-sync clean-slate flag across devices/incognito once user has manually built non-demo items
   useEffect(() => {
+    if (isBootQrCustomer || !currentUser) return;
     const activeId = currentCafe?.cafeId;
     if (!activeId || activeId === 'default') return;
     if (menuItems.length > 0 && !hasAnyStarterDemoItems) {
@@ -211,21 +240,21 @@ export default function App() {
         }
       }
     }
-  }, [menuItems.length, hasAnyStarterDemoItems, isCleanSlate, currentCafe]);
+  }, [menuItems.length, hasAnyStarterDemoItems, isCleanSlate, currentCafe, currentUser]);
 
   // 🔒 Priority 1: Staff PIN Lock State
   const [isStaffMode, setIsStaffMode] = useState(false);
-  const [ownerPin, setOwnerPin] = useState(() => getStoredOwnerPin(activeIdOnBoot));
+  const [ownerPin, setOwnerPin] = useState(() => (isBootQrCustomer ? '1234' : getStoredOwnerPin(activeIdOnBoot)));
   const [isPinModalOpen, setIsPinModalOpen] = useState(false);
   const [pinModalTargetTab, setPinModalTargetTab] = useState(null);
   const [pendingPinAction, setPendingPinAction] = useState(null);
 
   // 🌙 Priority 2: Day-End Cash Closing State
-  const [dayClosings, setDayClosings] = useState(() => getStoredDayClosings(activeIdOnBoot));
+  const [dayClosings, setDayClosings] = useState(() => (isBootQrCustomer ? [] : getStoredDayClosings(activeIdOnBoot)));
   const [isDayClosingModalOpen, setIsDayClosingModalOpen] = useState(false);
 
   // 📒 Priority 3: Customer Khata / Udhar Ledger State
-  const [khataLedger, setKhataLedger] = useState(() => getStoredKhata(activeIdOnBoot));
+  const [khataLedger, setKhataLedger] = useState(() => (isBootQrCustomer ? [] : getStoredKhata(activeIdOnBoot)));
   const [isKhataModalOpen, setIsKhataModalOpen] = useState(false);
 
   const [userCafes, setUserCafes] = useState([]);
@@ -322,6 +351,8 @@ export default function App() {
   const [customerTableNumber, setCustomerTableNumber] = useState(getInitialTableParam());
   const [isCustomerMode, setIsCustomerMode] = useState(Boolean(getInitialTableParam()));
   const [diningOrders, setDiningOrders] = useState([]);
+  const [qrPublicMenu, setQrPublicMenu] = useState([]);
+  const [qrPublicCafe, setQrPublicCafe] = useState(null);
 
   // Modal State for Menu
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -388,6 +419,9 @@ export default function App() {
   };
 
   const sortDiningDesc = (list) => [...list].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  const sortKhataDesc = (list) => [...list].sort((a, b) => (b.createdAt || b.date || '').localeCompare(a.createdAt || a.date || ''));
+  const sortClosingsDesc = (list) => [...list].sort((a, b) => (b.timestamp || b.date || '').localeCompare(a.timestamp || a.date || ''));
+  const sortSettlementsDesc = (list) => [...list].sort((a, b) => (b.createdAt || b.settledDate || '').localeCompare(a.createdAt || a.settledDate || ''));
 
   const applyCloudSnapshot = (cloudData, activeId) => {
     if (!cloudData) return;
@@ -398,6 +432,14 @@ export default function App() {
     applyCloudCollection({ colKey: COLLECTIONS.EXPENSES, cloudItems: cloudData.expenses, getStored: getStoredExpenses, saveStored: saveStoredExpenses, setState: setExpenses, activeId });
     applyCloudCollection({ colKey: COLLECTIONS.WASTAGE, cloudItems: cloudData.wastage, getStored: getStoredWastage, saveStored: saveStoredWastage, setState: setWastageLogs, activeId });
     applyCloudCollection({ colKey: COLLECTIONS.DINING_ORDERS, cloudItems: cloudData.diningOrders, getStored: getStoredDiningOrders, saveStored: saveStoredDiningOrders, setState: setDiningOrders, activeId, sortFn: sortDiningDesc });
+    applyCloudCollection({ colKey: COLLECTIONS.KHATA, cloudItems: cloudData.khata, getStored: getStoredKhata, saveStored: saveStoredKhata, setState: setKhataLedger, activeId, sortFn: sortKhataDesc });
+    applyCloudCollection({ colKey: COLLECTIONS.DAY_CLOSINGS, cloudItems: cloudData.dayClosings, getStored: getStoredDayClosings, saveStored: saveStoredDayClosings, setState: setDayClosings, activeId, sortFn: sortClosingsDesc });
+    applyCloudCollection({ colKey: COLLECTIONS.SETTLEMENTS, cloudItems: cloudData.settlements, getStored: getStoredSettlements, saveStored: saveStoredSettlements, setState: setSettlements, activeId, sortFn: sortSettlementsDesc });
+    applyCloudCollection({ colKey: COLLECTIONS.DELETED_SALES, cloudItems: cloudData.deletedSales, getStored: getStoredDeletedSales, saveStored: saveStoredDeletedSales, setState: setDeletedSalesLogs, activeId, sortFn: sortSalesDesc });
+    if (cloudData.settings?.ownerPin) {
+      setOwnerPin(String(cloudData.settings.ownerPin));
+      saveStoredOwnerPin(String(cloudData.settings.ownerPin), activeId);
+    }
   };
 
   // Helper to load and consolidate data for a specific cafe tenant
@@ -437,14 +479,17 @@ export default function App() {
     setOwnerPin(getStoredOwnerPin(activeId));
   };
 
-  // 0. Auto-load stored data on boot for active cafe
+  // 0. Auto-load stored data on boot for active cafe (SKIPPED in customer QR mode)
   useEffect(() => {
+    if (isCustomerMode) return;
     const activeId = currentCafe?.cafeId || 'default';
     loadCafeData(activeId);
-  }, []);
+  }, [isCustomerMode]);
 
   // 1. Subscribe to Firebase Auth State Changes & Multi-Tenant Profile
   useEffect(() => {
+    if (isCustomerMode) return () => {};
+
     const unsubAuth = subscribeToAuthChanges(({ user, cafe, cafes }) => {
       setCurrentUser(user);
       if (user && cafe) {
@@ -469,30 +514,43 @@ export default function App() {
           setIsCleanSlate(true);
         }
       } else if (!user) {
-        const urlCafe = getInitialCafeParam();
-        if (urlCafe) {
-          setCurrentCafe(prev => (
-            prev?.cafeId === urlCafe
-              ? prev
-              : { cafeId: urlCafe, cafeName: prev?.cafeName || 'S&S Cafe', ownerName: 'Owner', role: 'owner', businessType: 'cafe' }
-          ));
-          loadCafeData(urlCafe);
-          fetchCloudCafeProfile(urlCafe).then((profile) => {
-            if (profile) {
-              setCurrentCafe(prev => (prev?.cafeId === urlCafe ? { ...prev, ...profile } : prev));
-            }
-          });
-        } else {
-          loadCafeData(currentCafe?.cafeId || 'default');
-        }
+        loadCafeData('default');
       }
     });
 
     return () => unsubAuth();
-  }, []);
+  }, [isCustomerMode]);
 
-  // 2. Real-time Firebase Sync listener for active Cafe tenant
+  // 2A. Isolated Public QR Loader (Customer Mode ONLY fetches public_menu + sanitized cafe profile — NEVER private owner collections)
   useEffect(() => {
+    if (!isCustomerMode) return;
+    const urlCafe = getInitialCafeParam() || currentCafe?.cafeId || 'default';
+    if (!urlCafe || urlCafe === 'default') return;
+
+    let cancelled = false;
+    const loadPublicQr = async () => {
+      const { cafe, menu } = await fetchPublicQrMenu(urlCafe);
+      if (cancelled) return;
+      if (cafe) {
+        setQrPublicCafe(cafe);
+        setCurrentCafe(prev => ({ ...(prev || {}), ...cafe, cafeId: urlCafe }));
+      }
+      if (Array.isArray(menu)) {
+        setQrPublicMenu(menu);
+      }
+    };
+    loadPublicQr();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isCustomerMode]);
+
+  // 2B. Real-time Firebase Sync listener for active authenticated Cafe POS (STRICTLY skipped in QR customer mode)
+  useEffect(() => {
+    if (isCustomerMode) {
+      return;
+    }
     if (!isFirebaseConfigured()) {
       setIsCloudConnected(false);
       return;
@@ -500,11 +558,19 @@ export default function App() {
 
     setIsCloudConnected(true);
     const activeId = currentCafe?.cafeId || 'default';
+    if (!currentUser && activeId === 'default' && !isDemoMode) {
+      return;
+    }
 
     // Initial fetch from cloud for active cafe (merge-safe: preserves unsynced local data)
     fetchAllCloudData(activeId).then((cloudData) => {
       if (cloudData) {
         applyCloudSnapshot(cloudData, activeId);
+
+        // Keep sanitized public_menu projection populated for existing cafes on owner load
+        if (currentUser && activeId !== 'default' && Array.isArray(cloudData.menu) && cloudData.menu.length > 0) {
+          syncPublicMenuFromMenu(cloudData.menu, activeId).catch(() => {});
+        }
 
         // One-time safe seed of S&S Cafe Full Menu (83 items) for kc9998008@gmail.com account
         const isTargetSSCafe =
@@ -609,20 +675,48 @@ export default function App() {
           });
           saveStoredDiningOrders(merged, activeId);
         }
+      },
+      onKhataUpdate: (newKhata) => {
+        applyCloudCollection({ colKey: COLLECTIONS.KHATA, cloudItems: newKhata, getStored: getStoredKhata, saveStored: saveStoredKhata, setState: setKhataLedger, activeId, sortFn: sortKhataDesc });
+      },
+      onDayClosingsUpdate: (newClosings) => {
+        applyCloudCollection({ colKey: COLLECTIONS.DAY_CLOSINGS, cloudItems: newClosings, getStored: getStoredDayClosings, saveStored: saveStoredDayClosings, setState: setDayClosings, activeId, sortFn: sortClosingsDesc });
+      },
+      onSettlementsUpdate: (newSettlements) => {
+        applyCloudCollection({ colKey: COLLECTIONS.SETTLEMENTS, cloudItems: newSettlements, getStored: getStoredSettlements, saveStored: saveStoredSettlements, setState: setSettlements, activeId, sortFn: sortSettlementsDesc });
+      },
+      onDeletedSalesUpdate: (newDeleted) => {
+        applyCloudCollection({ colKey: COLLECTIONS.DELETED_SALES, cloudItems: newDeleted, getStored: getStoredDeletedSales, saveStored: saveStoredDeletedSales, setState: setDeletedSalesLogs, activeId, sortFn: sortSalesDesc });
+      },
+      onSettingsUpdate: (newSettings) => {
+        if (newSettings?.ownerPin) {
+          setOwnerPin(String(newSettings.ownerPin));
+          saveStoredOwnerPin(String(newSettings.ownerPin), activeId);
+        }
       }
     }, activeId);
 
     return () => {
       if (unsubscribe) unsubscribe();
     };
-  }, [isCloudConnected, currentCafe?.cafeId]);
+  }, [isCloudConnected, currentCafe?.cafeId, isCustomerMode, currentUser, isDemoMode]);
 
-  // 3. Multi-Device Auto-Sync on Tab Focus & Mobile Unlock (Khulte hi refresh, merge-safe!)
+  // 3. Multi-Device Auto-Sync on Tab Focus & Mobile Unlock (Skipped in isolated QR customer mode)
   useEffect(() => {
     const handleMultiDeviceRefresh = () => {
       if (document.visibilityState === 'visible') {
+        if (isCustomerMode) {
+          const urlCafe = getInitialCafeParam() || currentCafe?.cafeId;
+          if (urlCafe && urlCafe !== 'default') {
+            fetchPublicQrMenu(urlCafe).then(({ cafe, menu }) => {
+              if (cafe) setQrPublicCafe(cafe);
+              if (Array.isArray(menu)) setQrPublicMenu(menu);
+            });
+          }
+          return;
+        }
         const activeId = currentCafe?.cafeId || 'default';
-        if (isFirebaseConfigured() && activeId) {
+        if (isFirebaseConfigured() && activeId && (currentUser || isDemoMode)) {
           fetchAllCloudData(activeId).then((cloudData) => {
             if (cloudData) {
               applyCloudSnapshot(cloudData, activeId);
@@ -638,7 +732,7 @@ export default function App() {
       window.removeEventListener('focus', handleMultiDeviceRefresh);
       document.removeEventListener('visibilitychange', handleMultiDeviceRefresh);
     };
-  }, [currentCafe?.cafeId]);
+  }, [currentCafe?.cafeId, isCustomerMode, currentUser, isDemoMode]);
 
 
   // Save State (LocalStorage + Cloud Firestore) scoped to active cafe
@@ -717,12 +811,18 @@ export default function App() {
     showToast('Expense entry deleted');
   };
 
-  // 🛵 Aggregator Settlement Handlers (Swiggy / Zomato Weekly Payouts)
+  // 🛵 Aggregator Settlement Handlers (Swiggy / Zomato Weekly Payouts) — synced to Firestore
   const handleAddSettlement = (newSettlement) => {
     const activeId = currentCafe?.cafeId || 'default';
-    const updated = [newSettlement, ...settlements];
+    const pendingSettlement = { ...newSettlement, _syncPending: true };
+    const updated = [pendingSettlement, ...settlements];
     setSettlements(updated);
     saveStoredSettlements(updated, activeId);
+    if (isFirebaseConfigured() && activeId !== 'default') {
+      syncSingleSettlement(pendingSettlement, activeId).then((ok) => {
+        markItemsSynced(setSettlements, saveStoredSettlements, activeId, new Set([String(pendingSettlement.id)]), ok, 'settlement');
+      });
+    }
     showToast(`✅ ${newSettlement.platform} Weekly Settlement of ₹${newSettlement.grossAmount} recorded!`);
   };
 
@@ -731,13 +831,20 @@ export default function App() {
     const updated = settlements.filter(s => s.id !== id);
     setSettlements(updated);
     saveStoredSettlements(updated, activeId);
+    if (isFirebaseConfigured() && activeId !== 'default') {
+      deleteSingleSettlement(id, activeId);
+    }
     showToast('Settlement record deleted');
   };
 
   const handleClearAllSettlements = () => {
     const activeId = currentCafe?.cafeId || 'default';
+    const prevIds = settlements.map(s => s.id).filter(Boolean);
     setSettlements([]);
     saveStoredSettlements([], activeId);
+    if (isFirebaseConfigured() && activeId !== 'default') {
+      prevIds.forEach(id => deleteSingleSettlement(id, activeId));
+    }
     showToast('All settlement history cleared');
   };
 
@@ -1365,7 +1472,7 @@ export default function App() {
     if (salesToDelete.length === 0) return;
 
     const deletedAt = new Date().toISOString();
-    const trashedEntries = salesToDelete.map(s => ({ ...s, deletedAt }));
+    const trashedEntries = salesToDelete.map(s => ({ ...s, deletedAt, _syncPending: true }));
     const updatedTrash = [...trashedEntries, ...deletedSalesLogs];
     setDeletedSalesLogs(updatedTrash);
     saveStoredDeletedSales(updatedTrash, activeId);
@@ -1375,6 +1482,11 @@ export default function App() {
     saveStoredSales(updatedSales, activeId);
     if (isFirebaseConfigured()) {
       salesToDelete.forEach(s => deleteSingleSale(s.id, activeId));
+      if (activeId !== 'default') {
+        syncCloudDeletedSales(trashedEntries, activeId).then((ok) => {
+          markItemsSynced(setDeletedSalesLogs, saveStoredDeletedSales, activeId, new Set(trashedEntries.map(t => String(t.id))), ok, 'deleted sales');
+        });
+      }
     }
 
     // Restore all recipe ingredients for all deleted sales
@@ -1461,6 +1573,9 @@ export default function App() {
       syncCloudSales(restoredSales, activeId).then((ok) => {
         markItemsSynced(setSalesLogs, saveStoredSales, activeId, new Set(restoredSales.map(s => String(s.id))), ok, 'order');
       });
+      if (activeId !== 'default') {
+        idList.forEach(id => deleteSingleDeletedSale(id, activeId));
+      }
     }
 
     showToast(`♻️ ${restoredSales.length === 1 ? `"${restoredSales[0].itemName}"` : `Order (${restoredSales.length} items)`} Trash se restore ho gaya!`);
@@ -2008,6 +2123,29 @@ export default function App() {
   // 🛎️ Dine-In Order Handlers
   const handleCustomerPlaceOrder = async (newOrder) => {
     const activeId = getInitialCafeParam() || currentCafe?.cafeId || 'default';
+
+    // Isolated Customer QR flow: submit strictly through trusted `/api/qr/order` backend
+    if (isCustomerMode && activeId !== 'default') {
+      try {
+        const apiResult = await placeQrOrderApi({
+          cafeId: activeId,
+          tableNumber: newOrder.tableNumber,
+          items: newOrder.items,
+          customerName: newOrder.customerName,
+          customerPhone: newOrder.customerPhone,
+          customerNotes: newOrder.customerNotes,
+          paymentPreference: newOrder.paymentPreference
+        });
+        showToast(`Order Placed for Table #${newOrder.tableNumber}!`);
+        return apiResult;
+      } catch (err) {
+        // In production builds, never allow unauthenticated direct client price writes
+        if (import.meta.env.PROD || err?.message !== 'QR_API_UNAVAILABLE') {
+          throw err;
+        }
+      }
+    }
+
     const pendingOrder = { ...newOrder, cafeId: activeId, _syncPending: true };
     const updated = [pendingOrder, ...diningOrders];
     setDiningOrders(updated);
@@ -2022,7 +2160,7 @@ export default function App() {
     }
 
     // Silent instant Telegram Bot Notification to Cafe Owner
-    sendTelegramNewOrderAlert(newOrder).catch(err => console.error('Telegram alert error:', err));
+    sendTelegramNewOrderAlert(newOrder, activeId).catch(err => console.error('Telegram alert error:', err));
 
     // Play Meesho chime + voice alert ("Dine-in ka order aaya hai, check karein")
     playOrderChime({
@@ -2030,6 +2168,7 @@ export default function App() {
       totalAmount: newOrder.totalAmount
     });
     showToast(`Order Placed for Table #${newOrder.tableNumber}!`);
+    return { order: pendingOrder, orderSecret: '' };
   };
 
   // Keep ref to avoid redundant auto-settlements of customer UPI payments on counter POS
@@ -2051,8 +2190,22 @@ export default function App() {
     showToast(`Table #${target ? target.tableNumber : ''} Order: ${newStatus.toUpperCase()}`);
   };
 
-  const handleCancelDiningOrder = async (orderId, cancelReason = '', cancelledBy = 'counter') => {
+  const handleCancelDiningOrder = async (orderId, cancelReason = '', cancelledBy = 'counter', orderSecret = '') => {
     const activeId = getInitialCafeParam() || currentCafe?.cafeId || 'default';
+
+    if (isCustomerMode && cancelledBy === 'customer' && activeId !== 'default' && orderSecret) {
+      try {
+        await cancelQrOrderApi({ cafeId: activeId, orderId, orderSecret, cancelReason });
+        showToast('❌ Order Cancelled');
+        return;
+      } catch (err) {
+        if (import.meta.env.PROD || err?.message !== 'QR_API_UNAVAILABLE') {
+          showToast(`⚠️ ${err?.message || 'Unable to cancel order'}`);
+          throw err;
+        }
+      }
+    }
+
     if (cancelledBy === 'customer') {
       const existing = diningOrders.find(o => o.id === orderId);
       if (existing && existing.status !== 'pending') {
@@ -2087,10 +2240,24 @@ export default function App() {
     showToast(`❌ Table #${target ? target.tableNumber : ''} Order Cancelled (${cleanReason})`);
   };
 
-  const handleUpdateDiningPaymentStatus = async (orderId, paymentStatus, extraFields = {}) => {
+  const handleUpdateDiningPaymentStatus = async (orderId, paymentStatus, extraFieldsOrSecret = {}) => {
     const activeId = getInitialCafeParam() || currentCafe?.cafeId || 'default';
+    const orderSecret = typeof extraFieldsOrSecret === 'string' ? extraFieldsOrSecret : (extraFieldsOrSecret?.orderSecret || '');
+    const extraFields = (typeof extraFieldsOrSecret === 'object' && extraFieldsOrSecret !== null) ? extraFieldsOrSecret : {};
+
+    if (isCustomerMode && activeId !== 'default' && orderSecret) {
+      try {
+        await updateQrPaymentStatusApi({ cafeId: activeId, orderId, orderSecret, paymentStatus });
+        return;
+      } catch (err) {
+        if (import.meta.env.PROD || err?.message !== 'QR_API_UNAVAILABLE') {
+          return;
+        }
+      }
+    }
+
     const nowIso = new Date().toISOString();
-    const isPaid = paymentStatus === 'paid';
+    const isPaid = !isCustomerMode && paymentStatus === 'paid';
     const updated = diningOrders.map(o =>
       o.id === orderId
         ? {
@@ -2319,10 +2486,17 @@ export default function App() {
         const nextTrash = deletedSalesLogs.filter(s => !idSet.has(s.id));
         setDeletedSalesLogs(nextTrash);
         saveStoredDeletedSales(nextTrash, activeId);
+        if (isFirebaseConfigured() && activeId !== 'default') {
+          action.ids.forEach(id => deleteSingleDeletedSale(id, activeId));
+        }
         showToast('🗑️ Trash se permanently delete ho gaya');
       } else if (action.type === 'clear_trash') {
+        const prevIds = deletedSalesLogs.map(s => s.id).filter(Boolean);
         setDeletedSalesLogs([]);
         saveStoredDeletedSales([], activeId);
+        if (isFirebaseConfigured() && activeId !== 'default') {
+          prevIds.forEach(id => deleteSingleDeletedSale(id, activeId));
+        }
         showToast('🗑️ Pura Trash clear ho gaya');
       }
       return;
@@ -2337,24 +2511,42 @@ export default function App() {
   };
 
   const handleUpdateOwnerPin = (newPin) => {
+    const activeId = currentCafe?.cafeId || 'default';
     setOwnerPin(newPin);
-    saveStoredOwnerPin(newPin, currentCafe?.cafeId);
+    saveStoredOwnerPin(newPin, activeId);
+    if (isFirebaseConfigured() && activeId !== 'default') {
+      syncCloudSettings({ ownerPin: newPin }, activeId);
+    }
     showToast('✅ Naya Owner PIN Save Ho Gaya!');
   };
 
-  // 🌙 Priority 2: Day-End Cash Closing Handlers
+  // 🌙 Priority 2: Day-End Cash Closing Handlers — synced to Firestore
   const handleSaveDayClosing = (closingRecord) => {
-    const updated = [closingRecord, ...dayClosings];
+    const activeId = currentCafe?.cafeId || 'default';
+    const pendingClosing = { ...closingRecord, _syncPending: true };
+    const updated = [pendingClosing, ...dayClosings];
     setDayClosings(updated);
-    saveStoredDayClosings(updated, currentCafe?.cafeId);
+    saveStoredDayClosings(updated, activeId);
+    if (isFirebaseConfigured() && activeId !== 'default') {
+      syncSingleDayClosing(pendingClosing, activeId).then((ok) => {
+        markItemsSynced(setDayClosings, saveStoredDayClosings, activeId, new Set([String(pendingClosing.id)]), ok, 'day closing');
+      });
+    }
     showToast('✅ Day Closing Record Saved Successfully!');
   };
 
-  // 📒 Priority 3: Customer Khata / Udhar Ledger Handlers
+  // 📒 Priority 3: Customer Khata / Udhar Ledger Handlers — synced to Firestore
   const handleAddKhataTransaction = (tx) => {
-    const updated = [tx, ...khataLedger];
+    const activeId = currentCafe?.cafeId || 'default';
+    const pendingTx = { ...tx, _syncPending: true };
+    const updated = [pendingTx, ...khataLedger];
     setKhataLedger(updated);
-    saveStoredKhata(updated, currentCafe?.cafeId);
+    saveStoredKhata(updated, activeId);
+    if (isFirebaseConfigured() && activeId !== 'default') {
+      syncSingleKhata(pendingTx, activeId).then((ok) => {
+        markItemsSynced(setKhataLedger, saveStoredKhata, activeId, new Set([String(pendingTx.id)]), ok, 'khata ledger');
+      });
+    }
   };
 
   // Outstanding Khata Balance across all customers
@@ -2404,25 +2596,29 @@ export default function App() {
     );
   }
 
-  // If customer scanned QR code (?table=X), show Customer Menu View directly!
+  // If customer scanned QR code (?table=X), show isolated Customer Menu View directly!
   if (isCustomerMode) {
+    const activeQrCafeId = getInitialCafeParam() || currentCafe?.cafeId || 'default';
     return (
       <CustomerMenuOrderView
         tableNumber={customerTableNumber || '1'}
-        menuItems={menuItems}
-        inventoryItems={inventoryItems}
-        diningOrders={diningOrders}
-        cafeProfile={currentCafe}
+        menuItems={qrPublicMenu.length > 0 ? qrPublicMenu : menuItems}
+        inventoryItems={[]}
+        diningOrders={[]}
+        cafeProfile={qrPublicCafe || currentCafe}
         onSubmitOrder={handleCustomerPlaceOrder}
         onCancelOrder={handleCancelDiningOrder}
         onUpdatePaymentStatus={handleUpdateDiningPaymentStatus}
+        onPollOrderStatus={(orderId, orderSecret) =>
+          fetchQrOrderStatusApi({ cafeId: activeQrCafeId, orderId, orderSecret })
+        }
         onSwitchToAdmin={() => {
           setIsCustomerMode(false);
           try {
             window.history.pushState({}, '', window.location.pathname);
           } catch (e) {}
         }}
-        cafeName={currentCafe?.cafeName || 'S&S Cafe'}
+        cafeName={qrPublicCafe?.cafeName || currentCafe?.cafeName || 'S&S Cafe'}
       />
     );
   }

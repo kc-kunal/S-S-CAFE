@@ -103,8 +103,12 @@ export default function AuthModal({
     return msg || 'Kuch dikkat aayi, kripya dobara try karein.';
   };
 
-  // Immediate 1-Click Offline / Local Mode Launch
+  // Local mode fallback strictly disabled in production builds
   const handleFallbackLocal = () => {
+    if (import.meta.env.PROD) {
+      setErrorMsg('Local unauthenticated mode production me disabled hai. Kripya Firebase Email/Password se sign in karein.');
+      return;
+    }
     setErrorMsg('');
     setIsConfigError(false);
     if (activeTab === 'signup') {
@@ -114,7 +118,6 @@ export default function AuthModal({
       const defaultEmail = isRestaurant ? 'owner@myrestaurant.com' : 'owner@mycafe.com';
       const res = registerLocalCafeOwner({
         email: email || defaultEmail,
-        password: password || '123456',
         cafeName: cafeName || defaultName,
         ownerName: ownerName || defaultOwner,
         phone,
@@ -128,7 +131,7 @@ export default function AuthModal({
         onClose();
       }, 700);
     } else {
-      const res = loginLocalCafeOwner(email || 'owner@mycafe.com', password || '123456');
+      const res = loginLocalCafeOwner(email || 'owner@mycafe.com');
       setSuccessMsg('🎉 Login successful (Local Mode).');
       setTimeout(() => {
         onAuthSuccess(res);
@@ -316,14 +319,14 @@ export default function AuthModal({
                 <p className="leading-relaxed font-medium">{errorMsg}</p>
               </div>
 
-              {isConfigError && (
+              {isConfigError && !import.meta.env.PROD && (
                 <div className="p-3.5 bg-amber-50 border border-amber-300 rounded-2xl text-xs text-amber-900 space-y-2.5 shadow-xs">
                   <div className="flex items-center gap-2 font-bold text-amber-800 text-xs">
                     <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
-                    <span>Option 1: Turant Local Cafe Mode Me Chalu Karein (Instant)</span>
+                    <span>Option 1: Dev Local Cafe Mode (Non-Production Only)</span>
                   </div>
                   <p className="text-[11px] text-amber-800/90 leading-relaxed">
-                    Aapko Firebase configure karne ki wait karne ki zarurat nahi hai. Niche click karke abhi direct dashboard me enter karein:
+                    Development environment me turant UI test karne ke liye Local mode open kar sakte hain:
                   </p>
                   <button
                     type="button"
@@ -331,11 +334,11 @@ export default function AuthModal({
                     className="w-full py-2.5 px-4 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 text-white font-bold rounded-xl text-xs shadow-md cursor-pointer flex items-center justify-center gap-2 transition-all"
                   >
                     <Store className="w-4 h-4" />
-                    <span>Launch "{cafeName || (businessType === 'restaurant' ? 'Hotel & Restaurant' : 'My Cafe')}" in Local Mode 🚀</span>
+                    <span>Launch "{cafeName || (businessType === 'restaurant' ? 'Hotel & Restaurant' : 'My Cafe')}" in Dev Local Mode 🚀</span>
                   </button>
 
                   <div className="pt-2 border-t border-amber-200/80 text-[11px] text-amber-800/80 leading-relaxed">
-                    <strong>Option 2 (Firebase Cloud Auth):</strong> Agar cloud login chahiye toh Firebase Console &gt; Authentication &gt; Sign-in method me jakar <em>Email/Password</em> ko Enable karein.
+                    <strong>Option 2 (Firebase Cloud Auth):</strong> Firebase Console &gt; Authentication &gt; Sign-in method me jakar <em>Email/Password</em> ko Enable karein.
                   </div>
                 </div>
               )}

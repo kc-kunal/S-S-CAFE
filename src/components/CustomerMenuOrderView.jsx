@@ -88,6 +88,7 @@ export default function CustomerMenuOrderView({
   onSubmitOrder,
   onCancelOrder,
   onUpdatePaymentStatus,
+  onPollOrderStatus,
   onSwitchToAdmin,
   cafeName = 'S&S Cafe',
 }) {
@@ -144,9 +145,42 @@ export default function CustomerMenuOrderView({
     }
   }, [trackedSnapshot, storageKey]);
 
-  // Resolve live order from Firestore/App state `diningOrders`
+  // Scoped order status polled via `/api/qr/status` using per-order orderSecret
+  const [polledOrder, setPolledOrder] = useState(null);
+
+  useEffect(() => {
+    const orderId = trackedSnapshot?.orderId;
+    const orderSecret = trackedSnapshot?.orderSecret;
+    const status = polledOrder?.status || trackedSnapshot?.status;
+    if (!orderId || !orderSecret || !onPollOrderStatus) return;
+    if (status === 'billed' || status === 'cancelled') return;
+
+    let stopped = false;
+    const poll = async () => {
+      try {
+        const latest = await onPollOrderStatus(orderId, orderSecret);
+        if (!stopped && latest) {
+          setPolledOrder(latest);
+        }
+      } catch {
+        // ignore transient network errors during polling
+      }
+    };
+
+    poll();
+    const timer = setInterval(poll, 5000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [trackedSnapshot?.orderId, trackedSnapshot?.orderSecret, onPollOrderStatus, polledOrder?.status, trackedSnapshot?.status]);
+
+  // Resolve live order from polled scoped status or Firestore/App state `diningOrders`
   const liveSyncedOrder = useMemo(() => {
     if (!trackedSnapshot) return null;
+    if (polledOrder && String(polledOrder.id) === String(trackedSnapshot.orderId)) {
+      return polledOrder;
+    }
     const tableOrders = (diningOrders || []).filter(
       (o) => String(o.tableNumber).replace(/^table\s*/i, '') === normalizedTable
     );
@@ -171,7 +205,7 @@ export default function CustomerMenuOrderView({
     }
 
     return null;
-  }, [diningOrders, normalizedTable, trackedSnapshot]);
+  }, [diningOrders, normalizedTable, trackedSnapshot, polledOrder]);
 
   // Combined view object for tracker & payment screen
   const activeOrderView = useMemo(() => {
@@ -182,6 +216,7 @@ export default function CustomerMenuOrderView({
     const pref = liveSyncedOrder?.paymentPreference || trackedSnapshot?.paymentPreference || 'Pay at Counter';
     return {
       id: liveSyncedOrder?.id || trackedSnapshot?.orderId || '',
+      orderSecret: trackedSnapshot?.orderSecret || '',
       tableNumber: liveSyncedOrder?.tableNumber || normalizedTable,
       status,
       totalAmount,
@@ -264,7 +299,7 @@ export default function CustomerMenuOrderView({
     if (activeOrderView?.id && onUpdatePaymentStatus) {
       try {
         await Promise.race([
-          onUpdatePaymentStatus(activeOrderView.id, 'initiated'),
+          onUpdatePaymentStatus(activeOrderView.id, 'initiated', activeOrderView.orderSecret),
           new Promise((resolve) => setTimeout(resolve, 500))
         ]);
       } catch {
@@ -356,22 +391,28 @@ export default function CustomerMenuOrderView({
     };
 
     try {
+      let submitResult = null;
       if (onSubmitOrder) {
-        await onSubmitOrder(payload);
+        submitResult = await onSubmitOrder(payload);
       }
+      const serverOrder = submitResult?.order || null;
+      const serverSecret = submitResult?.orderSecret || '';
+      const resolvedOrderId = serverOrder?.id || orderId;
       const snapshot = {
-        orderId,
-        tableNumber: normalizedTable,
-        totalAmount: payload.totalAmount,
-        items: orderItems,
+        orderId: resolvedOrderId,
+        orderSecret: serverSecret,
+        tableNumber: serverOrder?.tableNumber || normalizedTable,
+        totalAmount: Number(serverOrder?.totalAmount ?? payload.totalAmount),
+        items: serverOrder?.items?.length ? serverOrder.items : orderItems,
         customerName: payload.customerName,
         customerPhone: payload.customerPhone,
         customerNotes: payload.customerNotes,
-        paymentPreference: payload.paymentPreference,
-        status: 'pending',
+        paymentPreference: serverOrder?.paymentPreference || payload.paymentPreference,
+        status: serverOrder?.status || 'pending',
         createdAt: nowDate.getTime(),
         savedAt: Date.now(),
       };
+      setPolledOrder(serverOrder || null);
       setTrackedSnapshot(snapshot);
       setCart({});
       setCustomerNotes('');
@@ -391,7 +432,7 @@ export default function CustomerMenuOrderView({
     setCancellingMobile(true);
     try {
       if (activeOrderView.id && onCancelOrder) {
-        await onCancelOrder(activeOrderView.id, reasonText, 'customer');
+        await onCancelOrder(activeOrderView.id, reasonText, 'customer', activeOrderView.orderSecret);
       }
       setTrackedSnapshot((prev) =>
         prev
@@ -411,6 +452,7 @@ export default function CustomerMenuOrderView({
 
   const handleClearTrackerAndBrowse = () => {
     setTrackedSnapshot(null);
+    setPolledOrder(null);
     setJustSubmitted(false);
     setShowCustomerCancelBox(false);
     setUpiAppOpened(false);
@@ -771,7 +813,7 @@ export default function CustomerMenuOrderView({
                       setUpiAppOpened(false);
                       setTrackedSnapshot((prev) => (prev ? { ...prev, paymentStatus: 'cancelled' } : prev));
                       if (activeOrderView.id && onUpdatePaymentStatus) {
-                        onUpdatePaymentStatus(activeOrderView.id, 'cancelled');
+                        onUpdatePaymentStatus(activeOrderView.id, 'cancelled', activeOrderView.orderSecret);
                       }
                     }}
                     className="w-full py-2 px-3 rounded-xl bg-[#F5F6F8] hover:bg-[#E5E7EB]/70 border border-[#E5E7EB] text-[#4B5563] font-semibold text-[11px] text-center transition-colors cursor-pointer"
@@ -1030,8 +1072,8 @@ export default function CustomerMenuOrderView({
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
             {filteredItems.map((item) => {
               const isVeg = isItemVeg(item);
-              const stockInfo = checkItemStock ? checkItemStock(item, inventoryItems) : { isOutOfStock: false };
-              const inStock = item.isAvailable !== false && !stockInfo?.isOutOfStock;
+              const stockInfo = (inventoryItems.length > 0 && checkItemStock) ? checkItemStock(item, inventoryItems) : { isOutOfStock: false };
+              const inStock = item.isAvailable !== false && item.inStock !== false && !stockInfo?.isOutOfStock;
               const qty = cart[item.id]?.quantity || 0;
               const price = getItemPrice(item);
               const imageUrl = getItemImageUrl(item);
@@ -1141,8 +1183,8 @@ export default function CustomerMenuOrderView({
           <div className="flex flex-col gap-2.5 sm:gap-3">
             {filteredItems.map((item) => {
               const isVeg = isItemVeg(item);
-              const stockInfo = checkItemStock ? checkItemStock(item, inventoryItems) : { isOutOfStock: false };
-              const inStock = item.isAvailable !== false && !stockInfo?.isOutOfStock;
+              const stockInfo = (inventoryItems.length > 0 && checkItemStock) ? checkItemStock(item, inventoryItems) : { isOutOfStock: false };
+              const inStock = item.isAvailable !== false && item.inStock !== false && !stockInfo?.isOutOfStock;
               const qty = cart[item.id]?.quantity || 0;
               const price = getItemPrice(item);
               const imageUrl = getItemImageUrl(item);

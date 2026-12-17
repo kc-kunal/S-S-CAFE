@@ -30,7 +30,8 @@ export default function StockAlertSettingsModal({ isOpen, onClose, showToast, cu
 
   if (!isOpen) return null;
 
-  const isTgConfigured = !!(config.telegramBotToken?.trim() && config.telegramChatId?.trim());
+  const hasCustomBot = !!(config.telegramBotToken?.trim() && config.telegramChatId?.trim());
+  const isTgConfigured = config.useServerDefaultBot !== false || hasCustomBot;
 
   const handleSave = (e) => {
     e?.preventDefault();
@@ -48,7 +49,7 @@ export default function StockAlertSettingsModal({ isOpen, onClose, showToast, cu
   };
 
   const handleTestTelegram = async () => {
-    if (!config.telegramBotToken?.trim() || !config.telegramChatId?.trim()) {
+    if (!config.useServerDefaultBot && (!config.telegramBotToken?.trim() || !config.telegramChatId?.trim())) {
       setTestTgResult({
         type: 'error',
         text: 'Kripya Telegram Bot Token aur Chat ID dono darj karein!'
@@ -167,9 +168,12 @@ export default function StockAlertSettingsModal({ isOpen, onClose, showToast, cu
 
             {/* Bot Token */}
             <div>
+              <div className="mb-3 p-3 rounded-lg bg-sky-950/40 border border-sky-500/30 text-[11px] text-sky-200 leading-relaxed">
+                <strong>Server-Protected Bot Active:</strong> Security ke liye default Bot Token ab client browser me store nahi hota, balki Cloudflare server environment variable (<code className="text-sky-300">TELEGRAM_BOT_TOKEN</code>) se chalta hai. Niche fields tabhi bharein agar aapko is cafe ke liye apna alag bot override karna ho.
+              </div>
               <div className="flex items-center justify-between mb-1.5">
                 <label className="text-xs font-semibold text-slate-300">
-                  Telegram Bot Token <span className="text-red-400">*</span>
+                  Custom Telegram Bot Token <span className="text-slate-400 font-normal">(Optional override)</span>
                 </label>
                 <a 
                   href="https://t.me/BotFather" 
@@ -233,7 +237,7 @@ export default function StockAlertSettingsModal({ isOpen, onClose, showToast, cu
               <button
                 type="button"
                 onClick={handleTestTelegram}
-                disabled={isTestingTg || !config.telegramBotToken?.trim() || !config.telegramChatId?.trim()}
+                disabled={isTestingTg}
                 className="w-full py-2.5 px-4 bg-sky-600 hover:bg-sky-500 disabled:bg-slate-800 disabled:text-slate-500 text-white rounded-lg font-semibold text-xs transition-all flex items-center justify-center gap-2 shadow-lg shadow-sky-900/30"
               >
                 {isTestingTg ? (

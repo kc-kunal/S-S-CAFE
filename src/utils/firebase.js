@@ -31,8 +31,9 @@ const getEnvConfig = () => {
   return null;
 };
 
-// Retrieve config from localStorage (set via UI modal)
+// Retrieve config from localStorage (disabled in production to prevent client tampering)
 export const getSavedFirebaseConfig = () => {
+  if (import.meta.env.PROD) return null;
   try {
     const saved = localStorage.getItem(FIREBASE_LOCAL_CONFIG_KEY);
     if (saved) {
@@ -44,8 +45,12 @@ export const getSavedFirebaseConfig = () => {
   return null;
 };
 
-// Save config directly from UI modal
+// Save config directly from UI modal (disabled in production builds)
 export const saveFirebaseConfig = (config) => {
+  if (import.meta.env.PROD) {
+    console.warn('Overriding Firebase config in production is disabled for security.');
+    return;
+  }
   try {
     localStorage.setItem(FIREBASE_LOCAL_CONFIG_KEY, JSON.stringify(config));
     // Reset cached app, db and auth instances so next call picks up the new config
@@ -59,14 +64,18 @@ export const saveFirebaseConfig = (config) => {
 
 // Clear saved config
 export const clearFirebaseConfig = () => {
+  if (import.meta.env.PROD) return;
   localStorage.removeItem(FIREBASE_LOCAL_CONFIG_KEY);
   app = null;
   db = null;
   auth = null;
 };
 
-// Get active configuration (priority: localStorage > environment variables)
+// Get active configuration (in production, lock strictly to build-time env variables)
 export const getActiveFirebaseConfig = () => {
+  if (import.meta.env.PROD) {
+    return getEnvConfig();
+  }
   return getSavedFirebaseConfig() || getEnvConfig();
 };
 

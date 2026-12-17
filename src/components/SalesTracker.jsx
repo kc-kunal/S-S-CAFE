@@ -34,7 +34,7 @@ import {
   Building2,
   Pencil
 } from 'lucide-react';
-import { checkItemStock, calculateAggregatorLedger, getTodayDateString, classifySalePaymentMethod } from '../utils/storage';
+import { checkItemStock, calculateAggregatorLedger, getTodayDateString, classifySalePaymentMethod, getCurrentCafeId } from '../utils/storage';
 import OnlineOrderPunchModal from './OnlineOrderPunchModal';
 import AggregatorSettlementModal from './AggregatorSettlementModal';
 
@@ -62,9 +62,16 @@ export const getTokenMonthKey = (targetDate = '') => {
   return match ? match[1] : getTodayDateString(0).slice(0, 7);
 };
 
+// Helper for tenant-scoped monthly token keys
+const getScopedTokenStorageKey = (prefix, cafeId, suffix) => {
+  const cleanCafe = cafeId && cafeId !== 'default' ? cafeId : 'default';
+  return cleanCafe === 'default' ? `${prefix}_${suffix}` : `${prefix}_${cleanCafe}_${suffix}`;
+};
+
 // 🎫 Calculate next Counter Token for selected month (continues daily, resets to 101 on month change)
-export const getNextCounterTokenInfo = (salesLogs = [], targetDate = '') => {
+export const getNextCounterTokenInfo = (salesLogs = [], targetDate = '', cafeId = null) => {
   const monthKey = getTokenMonthKey(targetDate);
+  const resolvedCafeId = cafeId || (typeof getCurrentCafeId === 'function' ? getCurrentCafeId() : 'default');
   let maxPunched = 0;
 
   if (Array.isArray(salesLogs)) {
@@ -93,7 +100,8 @@ export const getNextCounterTokenInfo = (salesLogs = [], targetDate = '') => {
 
   let storedNext = 0;
   try {
-    const stored = localStorage.getItem(`cafe_counter_token_month_${monthKey}`);
+    const scopedKey = getScopedTokenStorageKey('cafe_counter_token_month', resolvedCafeId, monthKey);
+    const stored = localStorage.getItem(scopedKey);
     if (stored) {
       const parsed = parseInt(stored, 10);
       if (!isNaN(parsed) && parsed > 0 && parsed < 100000) {
@@ -119,8 +127,9 @@ export const getNextCounterTokenInfo = (salesLogs = [], targetDate = '') => {
 };
 
 // 🛵 Calculate next Online Token for selected month & platform (continues daily, resets to 101 on month change)
-export const getNextOnlineTokenInfo = (salesLogs = [], targetDate = '', platform = 'Swiggy') => {
+export const getNextOnlineTokenInfo = (salesLogs = [], targetDate = '', platform = 'Swiggy', cafeId = null) => {
   const monthKey = getTokenMonthKey(targetDate);
+  const resolvedCafeId = cafeId || (typeof getCurrentCafeId === 'function' ? getCurrentCafeId() : 'default');
   const prefix = platform === 'Swiggy' ? 'SWG' : 'ZOM';
   let maxPunched = 0;
 
@@ -144,7 +153,8 @@ export const getNextOnlineTokenInfo = (salesLogs = [], targetDate = '', platform
 
   let storedNext = 0;
   try {
-    const stored = localStorage.getItem(`cafe_online_token_month_${platform}_${monthKey}`);
+    const scopedKey = getScopedTokenStorageKey('cafe_online_token_month', resolvedCafeId, `${platform}_${monthKey}`);
+    const stored = localStorage.getItem(scopedKey);
     if (stored) {
       const parsed = parseInt(stored, 10);
       if (!isNaN(parsed) && parsed > 0 && parsed < 100000) {
@@ -251,15 +261,17 @@ export default function SalesTracker({
   const setCounterCart = setPosCart;
   const setOnlineCart = setPosCart;
 
+  const activeCafeId = currentCafe?.cafeId || getCurrentCafeId() || 'default';
+
   // 💵 Counter Orders State (Multi-Item Cart + Token)
   const [counterPaymentMode, setCounterPaymentMode] = useState('Cash'); // 'Cash', 'Online' (Counter UPI), or 'Khata' (Udhar)
   const [khataCustomerName, setKhataCustomerName] = useState('');
   const [khataCustomerPhone, setKhataCustomerPhone] = useState('');
   const [counterTokenNum, setCounterTokenNum] = useState(() => {
-    return getNextCounterTokenInfo(salesLogs, todayDateStr).nextNum;
+    return getNextCounterTokenInfo(salesLogs, todayDateStr, activeCafeId).nextNum;
   });
   const [counterToken, setCounterToken] = useState(() => {
-    return getNextCounterTokenInfo(salesLogs, todayDateStr).tokenStr;
+    return getNextCounterTokenInfo(salesLogs, todayDateStr, activeCafeId).tokenStr;
   });
   const [counterNotes, setCounterNotes] = useState('');
   const [counterDiscount, setCounterDiscount] = useState(0);
@@ -268,10 +280,10 @@ export default function SalesTracker({
   // 🛵 Online Aggregator (Swiggy / Zomato) State
   const [onlinePlatform, setOnlinePlatform] = useState('Swiggy'); // 'Swiggy' or 'Zomato'
   const [onlineTokenNum, setOnlineTokenNum] = useState(() => {
-    return getNextOnlineTokenInfo(salesLogs, todayDateStr, 'Swiggy').nextNum;
+    return getNextOnlineTokenInfo(salesLogs, todayDateStr, 'Swiggy', activeCafeId).nextNum;
   });
   const [onlineToken, setOnlineToken] = useState(() => {
-    return getNextOnlineTokenInfo(salesLogs, todayDateStr, 'Swiggy').tokenStr;
+    return getNextOnlineTokenInfo(salesLogs, todayDateStr, 'Swiggy', activeCafeId).tokenStr;
   });
   const [onlineRiderNotes, setOnlineRiderNotes] = useState('');
   const [onlineDiscountType, setOnlineDiscountType] = useState('none');
@@ -285,12 +297,12 @@ export default function SalesTracker({
     const monthChanged = lastCounterMonthRef.current !== currentMonth;
     lastCounterMonthRef.current = currentMonth;
 
-    const info = getNextCounterTokenInfo(salesLogs, saleDate);
+    const info = getNextCounterTokenInfo(salesLogs, saleDate, activeCafeId);
     if (!editingOrderInfo && (monthChanged || counterTokenNum < info.nextNum)) {
       setCounterTokenNum(info.nextNum);
       setCounterToken(info.tokenStr);
     }
-  }, [salesLogs, saleDate, editingOrderInfo]);
+  }, [salesLogs, saleDate, editingOrderInfo, activeCafeId]);
 
   // 🔄 Sync Online Token automatically with current month's punched online orders & localStorage
   const lastOnlineKeyRef = useRef(`${getTokenMonthKey(saleDate)}_${onlinePlatform}`);
@@ -299,12 +311,12 @@ export default function SalesTracker({
     const keyChanged = lastOnlineKeyRef.current !== key;
     lastOnlineKeyRef.current = key;
 
-    const info = getNextOnlineTokenInfo(salesLogs, saleDate, onlinePlatform);
+    const info = getNextOnlineTokenInfo(salesLogs, saleDate, onlinePlatform, activeCafeId);
     if (keyChanged || onlineTokenNum < info.nextNum) {
       setOnlineTokenNum(info.nextNum);
       setOnlineToken(info.tokenStr);
     }
-  }, [salesLogs, saleDate, onlinePlatform]);
+  }, [salesLogs, saleDate, onlinePlatform, activeCafeId]);
 
   // Live session punch history
   const [sessionPunchedOrders, setSessionPunchedOrders] = useState([]);
@@ -724,7 +736,7 @@ export default function SalesTracker({
     setCounterTokenNum(nextTokenNum);
     setCounterToken(`C-${nextTokenNum}`);
     try {
-      localStorage.setItem(`cafe_counter_token_month_${getTokenMonthKey(saleDate)}`, String(nextTokenNum));
+      localStorage.setItem(getScopedTokenStorageKey('cafe_counter_token_month', activeCafeId, getTokenMonthKey(saleDate)), String(nextTokenNum));
     } catch (e) {}
 
     // Ensure history filter shows this order's date immediately
@@ -917,7 +929,7 @@ export default function SalesTracker({
     const nextPrefix = onlinePlatform === 'Swiggy' ? 'SWG' : 'ZOM';
     setOnlineToken(`${nextPrefix}-${nextTokenNum}`);
     try {
-      localStorage.setItem(`cafe_online_token_month_${onlinePlatform}_${getTokenMonthKey(saleDate)}`, String(nextTokenNum));
+      localStorage.setItem(getScopedTokenStorageKey('cafe_online_token_month', activeCafeId, `${onlinePlatform}_${getTokenMonthKey(saleDate)}`), String(nextTokenNum));
     } catch (e) {}
 
     // Ensure history filter shows this order's date immediately
@@ -1626,7 +1638,7 @@ export default function SalesTracker({
                           const parsed = extractTokenNumber(val);
                           if (parsed) {
                             setCounterTokenNum(parsed);
-                            try { localStorage.setItem(`cafe_counter_token_month_${getTokenMonthKey(saleDate)}`, String(parsed)); } catch (err) {}
+                            try { localStorage.setItem(getScopedTokenStorageKey('cafe_counter_token_month', activeCafeId, getTokenMonthKey(saleDate)), String(parsed)); } catch (err) {}
                           }
                         }}
                         className="w-14 text-xs font-bold text-[#1F2937] bg-transparent focus:outline-none uppercase"
@@ -1638,7 +1650,7 @@ export default function SalesTracker({
                           const next = counterTokenNum + 1;
                           setCounterTokenNum(next);
                           setCounterToken(`C-${next}`);
-                          try { localStorage.setItem(`cafe_counter_token_month_${getTokenMonthKey(saleDate)}`, String(next)); } catch (err) {}
+                          try { localStorage.setItem(getScopedTokenStorageKey('cafe_counter_token_month', activeCafeId, getTokenMonthKey(saleDate)), String(next)); } catch (err) {}
                         }}
                         className="text-[9px] font-bold bg-white hover:bg-[#FDF5F6] hover:text-[#C52031] text-[#1F2937] border border-[#E5E7EB] px-1 py-0.2 rounded cursor-pointer"
                         title="Next Token"
@@ -1968,7 +1980,7 @@ export default function SalesTracker({
                           const parsed = extractTokenNumber(val);
                           if (parsed) {
                             setOnlineTokenNum(parsed);
-                            try { localStorage.setItem(`cafe_online_token_month_${onlinePlatform}_${getTokenMonthKey(saleDate)}`, String(parsed)); } catch (err) {}
+                            try { localStorage.setItem(getScopedTokenStorageKey('cafe_online_token_month', activeCafeId, `${onlinePlatform}_${getTokenMonthKey(saleDate)}`), String(parsed)); } catch (err) {}
                           }
                         }}
                         className="w-16 text-xs font-bold text-[#1F2937] bg-transparent focus:outline-none uppercase"
@@ -1981,7 +1993,7 @@ export default function SalesTracker({
                           const prefix = onlinePlatform === 'Swiggy' ? 'SWG' : 'ZOM';
                           setOnlineTokenNum(next);
                           setOnlineToken(`${prefix}-${next}`);
-                          try { localStorage.setItem(`cafe_online_token_month_${onlinePlatform}_${getTokenMonthKey(saleDate)}`, String(next)); } catch (err) {}
+                          try { localStorage.setItem(getScopedTokenStorageKey('cafe_online_token_month', activeCafeId, `${onlinePlatform}_${getTokenMonthKey(saleDate)}`), String(next)); } catch (err) {}
                         }}
                         className="text-[9px] font-bold bg-white hover:bg-[#FDF5F6] hover:text-[#C52031] text-[#1F2937] border border-[#E5E7EB] px-1 py-0.2 rounded cursor-pointer"
                         title="Next Token"
