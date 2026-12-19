@@ -83,7 +83,7 @@ export const getGoogleAccessToken = async (env = {}) => {
   const payload = base64UrlEncode(
     JSON.stringify({
       iss: creds.clientEmail,
-      scope: 'https://www.googleapis.com/auth/datastore',
+      scope: 'https://www.googleapis.com/auth/datastore https://www.googleapis.com/auth/identitytoolkit',
       aud: 'https://oauth2.googleapis.com/token',
       iat: nowSec,
       exp: nowSec + 3600
@@ -260,6 +260,80 @@ export const firestoreListCollection = async (projectId, accessToken, colPath, p
   } while (pageToken);
 
   return items;
+};
+
+export const firestoreDeleteDoc = async (projectId, accessToken, docPath) => {
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/${docPath}`;
+  const res = await fetch(url, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${accessToken}` }
+  });
+  if (res.status === 404) return true;
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Firestore deleteDoc failed (${res.status}): ${errText}`);
+  }
+  return true;
+};
+
+export const identityLookupByEmail = async (projectId, accessToken, email) => {
+  const url = `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/accounts:lookup`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ email: [String(email || '').trim()] })
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error?.message || 'Failed to look up user');
+  }
+  return Array.isArray(data.users) && data.users.length > 0 ? data.users[0] : null;
+};
+
+export const identityCreateUser = async (projectId, accessToken, { email, password, displayName }) => {
+  const url = `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/accounts`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      email: String(email || '').trim(),
+      password: String(password || ''),
+      displayName: String(displayName || '').trim(),
+      emailVerified: false,
+      disabled: false
+    })
+  });
+  const data = await res.json();
+  if (!res.ok || !data?.localId) {
+    throw new Error(data?.error?.message || 'Failed to create Firebase Auth account');
+  }
+  return data;
+};
+
+export const identitySetDisabled = async (projectId, accessToken, uid, disabled) => {
+  const url = `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/accounts:update`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      localId: String(uid),
+      disableUser: Boolean(disabled)
+    })
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error?.message || 'Failed to update staff account status');
+  }
+  return data;
 };
 
 export const isSafeCafeId = (cafeId) => {

@@ -246,15 +246,9 @@ export default function CloudConfigModal({
     e.target.value = '';
   };
 
-  const securityRulesSnippet = `rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    match /{document=**} {
-      // S&S Cafe POS Read & Write permissions
-      allow read, write: if true;
-    }
-  }
-}`;
+  const securityRulesSnippet = `// Use the strict multi-tenant firestore.rules file from the project root!
+// Never deploy open wildcard read/write rules in production.
+// Every cafe collection enforces request.auth != null + cafes/{cafeId}/members/{uid}.`;
 
   const handleCopyRules = () => {
     navigator.clipboard.writeText(securityRulesSnippet);

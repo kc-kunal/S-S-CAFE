@@ -434,12 +434,23 @@ export const deleteSingleDiningOrder = (orderId, cafeId = getCurrentCafeId()) =>
 // 3. Fetch All Cloud Data (with Auto-Migration)
 // ==========================================
 
-export const fetchAllCloudData = async (cafeId = getCurrentCafeId()) => {
+export const fetchAllCloudData = async (cafeId = getCurrentCafeId(), role = 'owner') => {
   const db = getFirebaseDb();
   if (!db) return null;
 
+  const isOwnerOrManager = !role || role === 'owner' || role === 'manager' || role === 'demo';
+  const isCashierOrAbove = isOwnerOrManager || role === 'cashier';
+
+  const safeDocs = (colKey) =>
+    getDocs(getScopedCollectionRef(db, colKey, cafeId)).catch((err) => {
+      if (err?.code !== 'permission-denied') {
+        console.warn(`Fetch failed for ${colKey}:`, err);
+      }
+      return { docs: [] };
+    });
+
   try {
-    // 1. Query tenant-scoped production collections
+    // 1. Query tenant-scoped production collections according to member role
     const [
       menuSnap,
       invSnap,
@@ -454,17 +465,17 @@ export const fetchAllCloudData = async (cafeId = getCurrentCafeId()) => {
       deletedSalesSnap,
       settingsSnap
     ] = await Promise.all([
-      getDocs(getScopedCollectionRef(db, COLLECTIONS.MENU, cafeId)),
-      getDocs(getScopedCollectionRef(db, COLLECTIONS.INVENTORY, cafeId)),
-      getDocs(getScopedCollectionRef(db, COLLECTIONS.SALES, cafeId)),
-      getDocs(getScopedCollectionRef(db, COLLECTIONS.PROCUREMENT, cafeId)),
-      getDocs(getScopedCollectionRef(db, COLLECTIONS.EXPENSES, cafeId)),
-      getDocs(getScopedCollectionRef(db, COLLECTIONS.WASTAGE, cafeId)),
-      getDocs(getScopedCollectionRef(db, COLLECTIONS.DINING_ORDERS, cafeId)),
-      getDocs(getScopedCollectionRef(db, COLLECTIONS.KHATA, cafeId)),
-      getDocs(getScopedCollectionRef(db, COLLECTIONS.DAY_CLOSINGS, cafeId)),
-      getDocs(getScopedCollectionRef(db, COLLECTIONS.SETTLEMENTS, cafeId)),
-      getDocs(getScopedCollectionRef(db, COLLECTIONS.DELETED_SALES, cafeId)),
+      safeDocs(COLLECTIONS.MENU),
+      isCashierOrAbove ? safeDocs(COLLECTIONS.INVENTORY) : Promise.resolve({ docs: [] }),
+      isCashierOrAbove ? safeDocs(COLLECTIONS.SALES) : Promise.resolve({ docs: [] }),
+      isOwnerOrManager ? safeDocs(COLLECTIONS.PROCUREMENT) : Promise.resolve({ docs: [] }),
+      isOwnerOrManager ? safeDocs(COLLECTIONS.EXPENSES) : Promise.resolve({ docs: [] }),
+      isOwnerOrManager ? safeDocs(COLLECTIONS.WASTAGE) : Promise.resolve({ docs: [] }),
+      safeDocs(COLLECTIONS.DINING_ORDERS),
+      isCashierOrAbove ? safeDocs(COLLECTIONS.KHATA) : Promise.resolve({ docs: [] }),
+      isOwnerOrManager ? safeDocs(COLLECTIONS.DAY_CLOSINGS) : Promise.resolve({ docs: [] }),
+      isOwnerOrManager ? safeDocs(COLLECTIONS.SETTLEMENTS) : Promise.resolve({ docs: [] }),
+      isOwnerOrManager ? safeDocs(COLLECTIONS.DELETED_SALES) : Promise.resolve({ docs: [] }),
       cafeId && cafeId !== 'default'
         ? getDoc(getScopedDocRef(db, COLLECTIONS.SETTINGS, 'config', cafeId)).catch(() => null)
         : Promise.resolve(null)
@@ -511,10 +522,12 @@ export const fetchAllCloudData = async (cafeId = getCurrentCafeId()) => {
 // 4. Real-time Multi-Device Subscription
 // ==========================================
 
-export const subscribeToCloudData = (callbacks = {}, cafeId = getCurrentCafeId()) => {
+export const subscribeToCloudData = (callbacks = {}, cafeId = getCurrentCafeId(), role = 'owner') => {
   const db = getFirebaseDb();
   if (!db) return () => {};
 
+  const isOwnerOrManager = !role || role === 'owner' || role === 'manager' || role === 'demo';
+  const isCashierOrAbove = isOwnerOrManager || role === 'cashier';
   const unsubscribers = [];
 
   try {
@@ -533,7 +546,7 @@ export const subscribeToCloudData = (callbacks = {}, cafeId = getCurrentCafeId()
     }
 
     // Inventory Listener
-    if (callbacks.onInventoryUpdate) {
+    if (callbacks.onInventoryUpdate && isCashierOrAbove) {
       const unsub = onSnapshot(getScopedCollectionRef(db, COLLECTIONS.INVENTORY, cafeId), (snapshot) => {
         callbacks.onInventoryUpdate(mapSnap(snapshot));
       }, (err) => console.error('Inventory real-time error:', err));
@@ -541,7 +554,7 @@ export const subscribeToCloudData = (callbacks = {}, cafeId = getCurrentCafeId()
     }
 
     // Sales Listener (sorted descending by timestamp/date)
-    if (callbacks.onSalesUpdate) {
+    if (callbacks.onSalesUpdate && isCashierOrAbove) {
       const unsub = onSnapshot(getScopedCollectionRef(db, COLLECTIONS.SALES, cafeId), (snapshot) => {
         const items = mapSnap(snapshot);
         items.sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.id || '').localeCompare(a.id || ''));
@@ -551,7 +564,7 @@ export const subscribeToCloudData = (callbacks = {}, cafeId = getCurrentCafeId()
     }
 
     // Procurement Listener
-    if (callbacks.onProcurementUpdate) {
+    if (callbacks.onProcurementUpdate && isOwnerOrManager) {
       const unsub = onSnapshot(getScopedCollectionRef(db, COLLECTIONS.PROCUREMENT, cafeId), (snapshot) => {
         const items = mapSnap(snapshot);
         items.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
@@ -561,7 +574,7 @@ export const subscribeToCloudData = (callbacks = {}, cafeId = getCurrentCafeId()
     }
 
     // Expenses Listener
-    if (callbacks.onExpensesUpdate) {
+    if (callbacks.onExpensesUpdate && isOwnerOrManager) {
       const unsub = onSnapshot(getScopedCollectionRef(db, COLLECTIONS.EXPENSES, cafeId), (snapshot) => {
         const items = mapSnap(snapshot);
         items.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
@@ -571,7 +584,7 @@ export const subscribeToCloudData = (callbacks = {}, cafeId = getCurrentCafeId()
     }
 
     // Wastage Listener
-    if (callbacks.onWastageUpdate) {
+    if (callbacks.onWastageUpdate && isOwnerOrManager) {
       const unsub = onSnapshot(getScopedCollectionRef(db, COLLECTIONS.WASTAGE, cafeId), (snapshot) => {
         const items = mapSnap(snapshot);
         items.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
@@ -591,7 +604,7 @@ export const subscribeToCloudData = (callbacks = {}, cafeId = getCurrentCafeId()
     }
 
     // Khata Ledger Real-Time Listener
-    if (callbacks.onKhataUpdate) {
+    if (callbacks.onKhataUpdate && isCashierOrAbove) {
       const unsub = onSnapshot(getScopedCollectionRef(db, COLLECTIONS.KHATA, cafeId), (snapshot) => {
         const items = mapSnap(snapshot);
         items.sort((a, b) => (b.createdAt || b.date || '').localeCompare(a.createdAt || a.date || ''));
@@ -601,7 +614,7 @@ export const subscribeToCloudData = (callbacks = {}, cafeId = getCurrentCafeId()
     }
 
     // Day Closings Real-Time Listener
-    if (callbacks.onDayClosingsUpdate) {
+    if (callbacks.onDayClosingsUpdate && isOwnerOrManager) {
       const unsub = onSnapshot(getScopedCollectionRef(db, COLLECTIONS.DAY_CLOSINGS, cafeId), (snapshot) => {
         const items = mapSnap(snapshot);
         items.sort((a, b) => (b.timestamp || b.date || '').localeCompare(a.timestamp || a.date || ''));
@@ -611,7 +624,7 @@ export const subscribeToCloudData = (callbacks = {}, cafeId = getCurrentCafeId()
     }
 
     // Settlements Real-Time Listener
-    if (callbacks.onSettlementsUpdate) {
+    if (callbacks.onSettlementsUpdate && isOwnerOrManager) {
       const unsub = onSnapshot(getScopedCollectionRef(db, COLLECTIONS.SETTLEMENTS, cafeId), (snapshot) => {
         const items = mapSnap(snapshot);
         items.sort((a, b) => (b.createdAt || b.settledDate || '').localeCompare(a.createdAt || a.settledDate || ''));
@@ -621,7 +634,7 @@ export const subscribeToCloudData = (callbacks = {}, cafeId = getCurrentCafeId()
     }
 
     // Deleted Sales Trash Real-Time Listener
-    if (callbacks.onDeletedSalesUpdate) {
+    if (callbacks.onDeletedSalesUpdate && isOwnerOrManager) {
       const unsub = onSnapshot(getScopedCollectionRef(db, COLLECTIONS.DELETED_SALES, cafeId), (snapshot) => {
         const items = mapSnap(snapshot);
         items.sort((a, b) => (b.deletedAt || b.date || '').localeCompare(a.deletedAt || a.date || ''));

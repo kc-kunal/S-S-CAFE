@@ -169,36 +169,24 @@ export const testFirestoreHealth = async (customConfig = null) => {
   }
 
   try {
-    let testApp;
-    const testAppName = `test_app_${Date.now()}`;
-    testApp = initializeApp(configToTest, testAppName);
-    const testDb = getFirestore(testApp);
-
-    const pingDocRef = doc(testDb, '_cafe_diagnostics', 'health_check');
-    const testPayload = {
-      ping: 'ok',
-      timestamp: new Date().toISOString(),
-      client: 'S&S Cafe POS'
-    };
-
-    // 1. Write Test
-    await setDoc(pingDocRef, testPayload);
-
-    // 2. Read Test
-    const snap = await getDoc(pingDocRef);
-    if (!snap.exists()) {
+    const activeAuth = getFirebaseAuth();
+    const currentUser = activeAuth?.currentUser;
+    if (!currentUser) {
       return {
-        success: false,
-        message: 'Write succeed hui lekin read verify nahi ho paayi.'
+        success: true,
+        message: '✅ Firebase config valid hai! Database rules private hain — live read/write check ke liye Owner account se sign in karein.'
       };
     }
 
-    // 3. Clean up Test
-    await deleteDoc(pingDocRef);
+    const activeDb = getFirebaseDb();
+    if (!activeDb) {
+      return { success: false, message: 'Firestore client initialize nahi ho saka.' };
+    }
 
+    await getDoc(doc(activeDb, 'cafes', currentUser.uid));
     return {
       success: true,
-      message: '🎉 Connection Successful! Firebase Firestore read/write permissions active hain.'
+      message: '🎉 Connection Successful! Authenticated Firebase Firestore access verified.'
     };
   } catch (err) {
     console.error('Firestore health check failed:', err);
@@ -207,7 +195,7 @@ export const testFirestoreHealth = async (customConfig = null) => {
       return {
         success: false,
         code: 'permission-denied',
-        message: '⚠️ Permission Denied: Firestore Security Rules me read/write allow karein (Modal me diye gaye Rules copy karein).'
+        message: '⚠️ Permission Denied: Apne account ke cafe membership aur Firestore Security Rules check karein.'
       };
     }
     if (msg.includes('not-found') || err.code === 'not-found') {

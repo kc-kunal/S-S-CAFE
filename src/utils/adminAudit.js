@@ -1,5 +1,4 @@
-import { getFirebaseDb } from './firebase';
-import { doc, setDoc, collection, getDocs, deleteDoc } from 'firebase/firestore';
+import { getFirebaseAuth } from './firebase';
 
 const SS_ADMIN_USERS_KEY = 'ss_admin_users_directory_v2';
 const SS_ADMIN_LOGINS_KEY = 'ss_admin_logins_history_v2';
@@ -12,17 +11,13 @@ const sanitizeRecord = (record) => {
   return safe;
 };
 
-// Clear any legacy local master-admin config key
 try {
   if (typeof localStorage !== 'undefined') {
     localStorage.removeItem(LEGACY_MASTER_ADMIN_KEY);
     sessionStorage.removeItem('ss_super_admin_authenticated');
   }
-} catch {
-  // Ignore storage access errors
-}
+} catch {}
 
-// Device / Browser Fingerprint helper
 const getDeviceInfo = () => {
   if (typeof window === 'undefined' || !window.navigator) return 'Web Browser';
   const ua = window.navigator.userAgent;
@@ -40,8 +35,19 @@ const getDeviceInfo = () => {
   return `${browser} on ${os}`;
 };
 
+const getAuthHeaders = async () => {
+  const auth = getFirebaseAuth();
+  const user = auth?.currentUser;
+  if (!user) return { 'Content-Type': 'application/json' };
+  const token = await user.getIdToken();
+  return {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${token}`
+  };
+};
+
 /**
- * Record a User Registration Event into Admin Directory (never stores passwords)
+ * Record a User Registration Event via trusted server endpoint `/api/auth/audit`
  */
 export const recordUserSignup = async ({
   uid,
@@ -75,42 +81,35 @@ export const recordUserSignup = async ({
   };
 
   try {
-    const raw = localStorage.getItem(SS_ADMIN_USERS_KEY);
-    const directory = (raw ? JSON.parse(raw) : []).map(sanitizeRecord);
-    const existingIdx = directory.findIndex(u => u.email === cleanEmail || u.uid === cleanUid);
-    if (existingIdx >= 0) {
-      directory[existingIdx] = { ...directory[existingIdx], ...newUserRecord, loginCount: (directory[existingIdx].loginCount || 1) + 1 };
+    const auth = getFirebaseAuth();
+    if (auth?.currentUser) {
+      const headers = await getAuthHeaders();
+      await fetch('/api/auth/audit', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          ...newUserRecord,
+          isSuccess: true,
+          eventType: 'Registration / Signup'
+        })
+      });
     } else {
-      directory.unshift(newUserRecord);
+      const headers = await getAuthHeaders();
+      await fetch('/api/admin/users', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(newUserRecord)
+      }).catch(() => {});
     }
-    localStorage.setItem(SS_ADMIN_USERS_KEY, JSON.stringify(directory));
-  } catch (e) {
-    console.warn('Error saving local admin user:', e);
-  }
-
-  recordLoginHistoryEntry({
-    uid: cleanUid,
-    email: cleanEmail,
-    cafeName: newUserRecord.cafeName,
-    ownerName: newUserRecord.ownerName,
-    eventType: 'Registration / Signup',
-    status: 'Success'
-  });
-
-  try {
-    const db = getFirebaseDb();
-    if (db) {
-      await setDoc(doc(db, 'admin_audit_users', cleanUid), newUserRecord, { merge: true });
-    }
-  } catch (err) {
-    console.warn('Could not sync user to Firestore audit table:', err);
+  } catch {
+    // Non-blocking audit call
   }
 
   return newUserRecord;
 };
 
 /**
- * Record a User Login Event (never stores passwords)
+ * Record a User Login Event via trusted server endpoint `/api/auth/audit`
  */
 export const recordUserLogin = async ({
   uid,
@@ -120,210 +119,94 @@ export const recordUserLogin = async ({
   isSuccess = true,
   errorReason = ''
 }) => {
-  const cleanEmail = (email || '').trim();
-  const cleanUid = uid || cleanEmail;
-  const now = new Date().toISOString();
-
   try {
-    const raw = localStorage.getItem(SS_ADMIN_USERS_KEY);
-    const directory = (raw ? JSON.parse(raw) : []).map(sanitizeRecord);
-    const idx = directory.findIndex(u => (u.email || '').toLowerCase() === cleanEmail.toLowerCase() || u.uid === cleanUid);
-
-    if (idx >= 0) {
-      directory[idx] = {
-        ...directory[idx],
-        lastLoginAt: now,
-        loginCount: (directory[idx].loginCount || 0) + 1,
-        device: getDeviceInfo()
-      };
-      if (cafeName) directory[idx].cafeName = cafeName;
-      if (ownerName) directory[idx].ownerName = ownerName;
-    } else if (isSuccess) {
-      directory.unshift({
-        id: cleanUid,
-        uid: cleanUid,
-        cafeName: cafeName || 'Cafe Outlet',
-        ownerName: ownerName || 'Owner',
-        email: cleanEmail,
-        plan: 'Pro Growth',
-        role: 'owner',
-        status: 'active',
-        registeredAt: now,
-        lastLoginAt: now,
-        loginCount: 1,
-        device: getDeviceInfo()
-      });
-    }
-    localStorage.setItem(SS_ADMIN_USERS_KEY, JSON.stringify(directory));
-  } catch (e) {
-    console.warn('Error updating admin user directory on login:', e);
-  }
-
-  recordLoginHistoryEntry({
-    uid: cleanUid,
-    email: cleanEmail,
-    cafeName: cafeName || 'Cafe Outlet',
-    ownerName: ownerName || 'Owner',
-    eventType: isSuccess ? 'User Login' : 'Failed Login Attempt',
-    status: isSuccess ? 'Success' : `Failed (${errorReason || 'Invalid credentials'})`
-  });
-
-  try {
-    const db = getFirebaseDb();
-    if (db && cleanUid && cleanUid !== cleanEmail && isSuccess) {
-      await setDoc(doc(db, 'admin_audit_users', cleanUid), {
-        lastLoginAt: now,
+    const headers = await getAuthHeaders();
+    await fetch('/api/auth/audit', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        uid,
+        email: (email || '').trim(),
+        cafeName,
+        ownerName,
+        isSuccess,
+        errorReason,
         device: getDeviceInfo(),
-        email: cleanEmail
-      }, { merge: true });
-    }
-  } catch {
-    // Non-blocking
-  }
-};
-
-/**
- * Helper to record chronological login history entry (never stores passwords)
- */
-const recordLoginHistoryEntry = (entry) => {
-  try {
-    const raw = localStorage.getItem(SS_ADMIN_LOGINS_KEY);
-    const history = (raw ? JSON.parse(raw) : []).map(sanitizeRecord);
-    const newEntry = sanitizeRecord({
-      id: `login_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
-      timestamp: new Date().toISOString(),
-      device: getDeviceInfo(),
-      ...entry
+        eventType: isSuccess ? 'User Login' : 'Failed Login Attempt'
+      })
     });
-    history.unshift(newEntry);
-    localStorage.setItem(SS_ADMIN_LOGINS_KEY, JSON.stringify(history.slice(0, 150)));
-
-    const db = getFirebaseDb();
-    if (db) {
-      setDoc(doc(db, 'admin_login_logs', newEntry.id), newEntry).catch(() => {});
-    }
-  } catch (e) {
-    console.warn('Error recording login history entry:', e);
+  } catch {
+    // Non-blocking audit call
   }
 };
 
 /**
- * Get list of registered cafes / users for Admin Directory (passwords redacted)
+ * Get list of registered cafes / users for Super Admin Directory via `/api/admin/overview`
  */
 export const getAdminUsers = async () => {
-  let directory = [];
-
   try {
-    const raw = localStorage.getItem(SS_ADMIN_USERS_KEY);
-    if (raw) directory = JSON.parse(raw).map(sanitizeRecord);
-  } catch {
-    directory = [];
-  }
-
-  try {
-    const db = getFirebaseDb();
-    if (db) {
-      const snap = await getDocs(collection(db, 'admin_audit_users'));
-      snap.forEach(d => {
-        const cloudUser = sanitizeRecord({ ...d.data(), id: d.id, uid: d.id });
-        const idx = directory.findIndex(u => u.uid === cloudUser.uid || u.email === cloudUser.email);
-        if (idx >= 0) {
-          directory[idx] = { ...directory[idx], ...cloudUser };
-        } else {
-          directory.push(cloudUser);
-        }
-      });
-
-      const cafesSnap = await getDocs(collection(db, 'cafes'));
-      cafesSnap.forEach(d => {
-        const c = d.data();
-        if (c.ownerEmail) {
-          const idx = directory.findIndex(u => u.email === c.ownerEmail || u.uid === d.id);
-          if (idx === -1) {
-            directory.push({
-              id: d.id,
-              uid: d.id,
-              cafeName: c.cafeName || 'Cafe',
-              ownerName: c.ownerName || 'Owner',
-              email: c.ownerEmail,
-              phone: c.phone || '',
-              city: c.city || '',
-              plan: 'Pro Growth',
-              role: 'owner',
-              status: 'active',
-              registeredAt: c.createdAt || new Date().toISOString(),
-              lastLoginAt: c.createdAt || new Date().toISOString(),
-              loginCount: 1,
-              device: 'Web Client'
-            });
-          }
-        }
-      });
+    const headers = await getAuthHeaders();
+    const res = await fetch('/api/admin/overview', { headers });
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.success && Array.isArray(data.users)) {
+        return data.users.map(sanitizeRecord);
+      }
     }
-  } catch {
-    // Non-blocking
+  } catch (e) {
+    console.warn('Could not load admin users from backend:', e);
   }
 
-  try {
-    localStorage.setItem(SS_ADMIN_USERS_KEY, JSON.stringify(directory.map(sanitizeRecord)));
-  } catch {}
+  if (!import.meta.env.PROD) {
+    try {
+      const raw = localStorage.getItem(SS_ADMIN_USERS_KEY);
+      if (raw) return JSON.parse(raw).map(sanitizeRecord);
+    } catch {}
+  }
 
-  return directory.map(sanitizeRecord);
+  return [];
 };
 
 /**
- * Get Login History Logs (passwords stripped)
+ * Get Login History Logs via `/api/admin/overview`
  */
 export const getAdminLoginHistory = async () => {
-  let history = [];
   try {
-    const raw = localStorage.getItem(SS_ADMIN_LOGINS_KEY);
-    if (raw) {
-      history = JSON.parse(raw).map(sanitizeRecord);
-      localStorage.setItem(SS_ADMIN_LOGINS_KEY, JSON.stringify(history));
+    const headers = await getAuthHeaders();
+    const res = await fetch('/api/admin/overview', { headers });
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.success && Array.isArray(data.loginLogs)) {
+        return data.loginLogs.map(sanitizeRecord);
+      }
     }
-  } catch {
-    history = [];
+  } catch (e) {
+    console.warn('Could not load admin login logs from backend:', e);
   }
 
-  try {
-    const db = getFirebaseDb();
-    if (db) {
-      const snap = await getDocs(collection(db, 'admin_login_logs'));
-      snap.forEach(d => {
-        const entry = sanitizeRecord({ ...d.data(), id: d.id });
-        if (!history.some(h => h.id === entry.id)) {
-          history.push(entry);
-        }
-      });
-      history.sort((a, b) => String(b.timestamp || '').localeCompare(String(a.timestamp || '')));
-    }
-  } catch {
-    // Non-blocking
+  if (!import.meta.env.PROD) {
+    try {
+      const raw = localStorage.getItem(SS_ADMIN_LOGINS_KEY);
+      if (raw) return JSON.parse(raw).map(sanitizeRecord);
+    } catch {}
   }
 
-  return history.map(sanitizeRecord);
+  return [];
 };
 
 /**
- * Update user details in admin directory
+ * Update user details in admin directory via `/api/admin/users`
  */
 export const updateAdminUser = async (uid, updates) => {
   const safeUpdates = sanitizeRecord(updates);
   try {
-    const raw = localStorage.getItem(SS_ADMIN_USERS_KEY);
-    const directory = (raw ? JSON.parse(raw) : []).map(sanitizeRecord);
-    const idx = directory.findIndex(u => u.uid === uid || u.id === uid);
-    if (idx >= 0) {
-      directory[idx] = { ...directory[idx], ...safeUpdates };
-      localStorage.setItem(SS_ADMIN_USERS_KEY, JSON.stringify(directory));
-    }
-
-    const db = getFirebaseDb();
-    if (db) {
-      await setDoc(doc(db, 'admin_audit_users', uid), safeUpdates, { merge: true });
-    }
-    return true;
+    const headers = await getAuthHeaders();
+    const res = await fetch('/api/admin/users', {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ uid, updates: safeUpdates })
+    });
+    return res.ok;
   } catch (e) {
     console.error('Error updating admin user:', e);
     return false;
@@ -331,20 +214,16 @@ export const updateAdminUser = async (uid, updates) => {
 };
 
 /**
- * Delete user from directory
+ * Delete user from directory via `/api/admin/users`
  */
 export const deleteAdminUser = async (uid) => {
   try {
-    const raw = localStorage.getItem(SS_ADMIN_USERS_KEY);
-    let directory = (raw ? JSON.parse(raw) : []).map(sanitizeRecord);
-    directory = directory.filter(u => u.uid !== uid && u.id !== uid);
-    localStorage.setItem(SS_ADMIN_USERS_KEY, JSON.stringify(directory));
-
-    const db = getFirebaseDb();
-    if (db) {
-      await deleteDoc(doc(db, 'admin_audit_users', uid));
-    }
-    return true;
+    const headers = await getAuthHeaders();
+    const res = await fetch(`/api/admin/users?uid=${encodeURIComponent(uid)}`, {
+      method: 'DELETE',
+      headers
+    });
+    return res.ok;
   } catch (e) {
     console.error('Error deleting admin user:', e);
     return false;

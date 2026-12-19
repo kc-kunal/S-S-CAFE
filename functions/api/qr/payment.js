@@ -7,7 +7,7 @@ import {
   isSafeOrderId,
   constantTimeEqual,
   sanitizeCustomerOrderView
-} from '../../_lib/firestoreAdmin';
+} from '../../_lib/firestoreAdmin.js';
 
 export async function onRequestPost(context) {
   try {

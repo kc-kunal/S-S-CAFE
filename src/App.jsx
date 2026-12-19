@@ -562,8 +562,9 @@ export default function App() {
       return;
     }
 
-    // Initial fetch from cloud for active cafe (merge-safe: preserves unsynced local data)
-    fetchAllCloudData(activeId).then((cloudData) => {
+    // Initial fetch from cloud for active cafe (merge-safe & role-scoped)
+    const activeRole = currentCafe?.role || 'owner';
+    fetchAllCloudData(activeId, activeRole).then((cloudData) => {
       if (cloudData) {
         applyCloudSnapshot(cloudData, activeId);
 
@@ -694,12 +695,12 @@ export default function App() {
           saveStoredOwnerPin(String(newSettings.ownerPin), activeId);
         }
       }
-    }, activeId);
+    }, activeId, activeRole);
 
     return () => {
       if (unsubscribe) unsubscribe();
     };
-  }, [isCloudConnected, currentCafe?.cafeId, isCustomerMode, currentUser, isDemoMode]);
+  }, [isCloudConnected, currentCafe?.cafeId, currentCafe?.role, isCustomerMode, currentUser, isDemoMode]);
 
   // 3. Multi-Device Auto-Sync on Tab Focus & Mobile Unlock (Skipped in isolated QR customer mode)
   useEffect(() => {
@@ -716,8 +717,9 @@ export default function App() {
           return;
         }
         const activeId = currentCafe?.cafeId || 'default';
+        const activeRole = currentCafe?.role || 'owner';
         if (isFirebaseConfigured() && activeId && (currentUser || isDemoMode)) {
-          fetchAllCloudData(activeId).then((cloudData) => {
+          fetchAllCloudData(activeId, activeRole).then((cloudData) => {
             if (cloudData) {
               applyCloudSnapshot(cloudData, activeId);
             }
@@ -2561,8 +2563,31 @@ export default function App() {
     return Object.values(customerDues).reduce((sum, bal) => sum + Math.max(0, bal), 0);
   }, [khataLedger]);
 
-  // Tab switching guard for Staff Mode
+  // Server-enforced member role (`owner` | `manager` | `cashier` | `kitchen` | `demo`)
+  const memberRole = currentCafe?.role || 'owner';
+  const isOwnerRole = memberRole === 'owner' || memberRole === 'demo';
+  const isManagerOrOwner = isOwnerRole || memberRole === 'manager';
+  const isCashierOrKitchen = memberRole === 'cashier' || memberRole === 'kitchen';
+  const effectiveStaffRestricted = isStaffMode || isCashierOrKitchen;
+
+  useEffect(() => {
+    if (memberRole === 'kitchen' && activeTab !== 'dining') {
+      setActiveTab('dining');
+    } else if (memberRole === 'cashier' && ['dashboard', 'expenses', 'inventory', 'procurement', 'profile'].includes(activeTab)) {
+      setActiveTab('sales');
+    }
+  }, [memberRole, activeTab]);
+
+  // Tab switching guard for Staff Mode & Role-Based Access Control
   const handleTabClick = (tab) => {
+    if (memberRole === 'kitchen' && tab !== 'dining') {
+      showToast('🍳 Kitchen account sirf Dine-In & KOT orders dekh sakta hai.');
+      return;
+    }
+    if (memberRole === 'cashier' && ['dashboard', 'expenses', 'inventory', 'procurement', 'profile'].includes(tab)) {
+      showToast('🔒 Yeh financial section sirf Owner / Manager ke liye hai.');
+      return;
+    }
     if (isStaffMode && (tab === 'dashboard' || tab === 'expenses' || tab === 'inventory' || tab === 'profile')) {
       setPinModalTargetTab(tab);
       setIsPinModalOpen(true);
@@ -2702,9 +2727,9 @@ export default function App() {
         onOpenAlertSettings={() => setIsAlertSettingsOpen(true)}
         onExitDemo={() => setIsDemoMode(false)}
         onLogout={handleLogout}
-        isStaffMode={isStaffMode}
+        isStaffMode={effectiveStaffRestricted}
         onLockToStaffMode={handleLockToStaffMode}
-        onPromptUnlockStaffMode={handlePromptUnlockStaffMode}
+        onPromptUnlockStaffMode={isCashierOrKitchen ? () => showToast('🔒 Yeh Owner-only feature hai.') : handlePromptUnlockStaffMode}
       />
 
       {/* Main Container with Smooth Collapsible Sidebar & Content */}
@@ -2736,26 +2761,28 @@ export default function App() {
           {/* Navigation Items (Vertical on md+, Horizontal scroll on mobile) — /poss Marketplace Rail Style */}
           <nav className="flex flex-row md:flex-col gap-1 overflow-x-auto md:overflow-visible no-scrollbar p-0.5">
             
-            {/* 1. Sale Tab */}
-            <button
-              type="button"
-              onClick={() => handleTabClick('sales')}
-              className={`flex items-center justify-between px-3 py-2.5 rounded-r-lg text-xs sm:text-sm transition-all whitespace-nowrap cursor-pointer shrink-0 md:w-full border-l-[3px] ${
-                activeTab === 'sales'
-                  ? 'border-l-[#C52031] bg-[#FDF5F6] text-[#C52031] font-bold'
-                  : 'border-l-transparent text-[#1F2937] hover:bg-[#F5F6F8] font-medium'
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <ShoppingBag className={`w-4 h-4 ${activeTab === 'sales' ? 'text-[#C52031]' : 'text-[#6B7280]'}`} />
-                <span>Sale</span>
-              </div>
-              <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
-                activeTab === 'sales' ? 'bg-[#C52031] text-white' : 'bg-[#F3F4F6] text-[#6B7280] hidden md:inline'
-              }`}>
-                POS
-              </span>
-            </button>
+            {/* 1. Sale Tab (hidden for kitchen-only role) */}
+            {memberRole !== 'kitchen' && (
+              <button
+                type="button"
+                onClick={() => handleTabClick('sales')}
+                className={`flex items-center justify-between px-3 py-2.5 rounded-r-lg text-xs sm:text-sm transition-all whitespace-nowrap cursor-pointer shrink-0 md:w-full border-l-[3px] ${
+                  activeTab === 'sales'
+                    ? 'border-l-[#C52031] bg-[#FDF5F6] text-[#C52031] font-bold'
+                    : 'border-l-transparent text-[#1F2937] hover:bg-[#F5F6F8] font-medium'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <ShoppingBag className={`w-4 h-4 ${activeTab === 'sales' ? 'text-[#C52031]' : 'text-[#6B7280]'}`} />
+                  <span>Sale</span>
+                </div>
+                <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
+                  activeTab === 'sales' ? 'bg-[#C52031] text-white' : 'bg-[#F3F4F6] text-[#6B7280] hidden md:inline'
+                }`}>
+                  POS
+                </span>
+              </button>
+            )}
 
             {/* 2. Dine-In & QR Orders Tab */}
             <button
@@ -2782,114 +2809,124 @@ export default function App() {
               )}
             </button>
 
-            {/* 3. Raw Material Inventory & Stock-In Tab */}
-            <button
-              type="button"
-              onClick={() => handleTabClick('inventory')}
-              className={`flex items-center justify-between px-3 py-2.5 rounded-r-lg text-xs sm:text-sm transition-all whitespace-nowrap cursor-pointer shrink-0 md:w-full border-l-[3px] ${
-                activeTab === 'inventory' || activeTab === 'procurement'
-                  ? 'border-l-[#C52031] bg-[#FDF5F6] text-[#C52031] font-bold'
-                  : 'border-l-transparent text-[#1F2937] hover:bg-[#F5F6F8] font-medium'
-              }`}
-              title={isStaffMode ? 'Owner PIN Protected' : 'Inventory, Purchases & Menu Usage'}
-            >
-              <div className="flex items-center gap-2.5">
-                <Boxes className={`w-4 h-4 ${activeTab === 'inventory' || activeTab === 'procurement' ? 'text-[#C52031]' : 'text-[#6B7280]'}`} />
-                <span>Inventory</span>
-              </div>
-              {isStaffMode ? (
-                <span className="text-[10px]">🔒</span>
-              ) : (
+            {/* 3. Raw Material Inventory & Stock-In Tab (Owner/Manager only) */}
+            {isManagerOrOwner && (
+              <button
+                type="button"
+                onClick={() => handleTabClick('inventory')}
+                className={`flex items-center justify-between px-3 py-2.5 rounded-r-lg text-xs sm:text-sm transition-all whitespace-nowrap cursor-pointer shrink-0 md:w-full border-l-[3px] ${
+                  activeTab === 'inventory' || activeTab === 'procurement'
+                    ? 'border-l-[#C52031] bg-[#FDF5F6] text-[#C52031] font-bold'
+                    : 'border-l-transparent text-[#1F2937] hover:bg-[#F5F6F8] font-medium'
+                }`}
+                title={isStaffMode ? 'Owner PIN Protected' : 'Inventory, Purchases & Menu Usage'}
+              >
+                <div className="flex items-center gap-2.5">
+                  <Boxes className={`w-4 h-4 ${activeTab === 'inventory' || activeTab === 'procurement' ? 'text-[#C52031]' : 'text-[#6B7280]'}`} />
+                  <span>Inventory</span>
+                </div>
+                {isStaffMode ? (
+                  <span className="text-[10px]">🔒</span>
+                ) : (
+                  <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
+                    activeTab === 'inventory' || activeTab === 'procurement' ? 'bg-[#C52031] text-white' : 'bg-[#F3F4F6] text-[#6B7280] hidden md:inline'
+                  }`}>
+                    {inventoryItems.length}
+                  </span>
+                )}
+              </button>
+            )}
+
+            {/* 5. Bills & Expenses Tab (Owner/Manager only) */}
+            {isManagerOrOwner && (
+              <button
+                type="button"
+                onClick={() => handleTabClick('expenses')}
+                className={`flex items-center justify-between px-3 py-2.5 rounded-r-lg text-xs sm:text-sm transition-all whitespace-nowrap cursor-pointer shrink-0 md:w-full border-l-[3px] ${
+                  activeTab === 'expenses'
+                    ? 'border-l-[#C52031] bg-[#FDF5F6] text-[#C52031] font-bold'
+                    : 'border-l-transparent text-[#1F2937] hover:bg-[#F5F6F8] font-medium'
+                }`}
+                title={isStaffMode ? 'Owner PIN Protected' : 'Cafe Bills & Expenses'}
+              >
+                <div className="flex items-center gap-2.5">
+                  <Receipt className={`w-4 h-4 ${activeTab === 'expenses' ? 'text-[#C52031]' : 'text-[#6B7280]'}`} />
+                  <span>Bills & Expenses</span>
+                </div>
+                {isStaffMode && <span className="text-[10px]">🔒</span>}
+              </button>
+            )}
+
+            {/* 6. P&L Dashboard Tab (Owner/Manager only) */}
+            {isManagerOrOwner && (
+              <button
+                type="button"
+                onClick={() => handleTabClick('dashboard')}
+                className={`flex items-center justify-between px-3 py-2.5 rounded-r-lg text-xs sm:text-sm transition-all whitespace-nowrap cursor-pointer shrink-0 md:w-full border-l-[3px] ${
+                  activeTab === 'dashboard'
+                    ? 'border-l-[#C52031] bg-[#FDF5F6] text-[#C52031] font-bold'
+                    : 'border-l-transparent text-[#1F2937] hover:bg-[#F5F6F8] font-medium'
+                }`}
+                title={isStaffMode ? 'Owner PIN Protected' : 'Financial P&L Dashboard'}
+              >
+                <div className="flex items-center gap-2.5">
+                  <PieChart className={`w-4 h-4 ${activeTab === 'dashboard' ? 'text-[#C52031]' : 'text-[#6B7280]'}`} />
+                  <span>P&L Dashboard</span>
+                </div>
+                {isStaffMode && <span className="text-[10px]">🔒</span>}
+              </button>
+            )}
+
+            {/* 7. Menu Catalog & Recipes Tab (hidden for kitchen-only role) */}
+            {memberRole !== 'kitchen' && (
+              <button
+                type="button"
+                onClick={() => handleTabClick('menu')}
+                className={`flex items-center justify-between px-3 py-2.5 rounded-r-lg text-xs sm:text-sm transition-all whitespace-nowrap cursor-pointer shrink-0 md:w-full border-l-[3px] ${
+                  activeTab === 'menu'
+                    ? 'border-l-[#C52031] bg-[#FDF5F6] text-[#C52031] font-bold'
+                    : 'border-l-transparent text-[#1F2937] hover:bg-[#F5F6F8] font-medium'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <Coffee className={`w-4 h-4 ${activeTab === 'menu' ? 'text-[#C52031]' : 'text-[#6B7280]'}`} />
+                  <span>Menu & Recipes</span>
+                </div>
                 <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
-                  activeTab === 'inventory' || activeTab === 'procurement' ? 'bg-[#C52031] text-white' : 'bg-[#F3F4F6] text-[#6B7280] hidden md:inline'
+                  activeTab === 'menu' ? 'bg-[#C52031] text-white' : 'bg-[#F3F4F6] text-[#6B7280] hidden md:inline'
                 }`}>
-                  {inventoryItems.length}
+                  {menuItems.length}
                 </span>
-              )}
-            </button>
+              </button>
+            )}
 
-            {/* 5. Bills & Expenses Tab */}
-            <button
-              type="button"
-              onClick={() => handleTabClick('expenses')}
-              className={`flex items-center justify-between px-3 py-2.5 rounded-r-lg text-xs sm:text-sm transition-all whitespace-nowrap cursor-pointer shrink-0 md:w-full border-l-[3px] ${
-                activeTab === 'expenses'
-                  ? 'border-l-[#C52031] bg-[#FDF5F6] text-[#C52031] font-bold'
-                  : 'border-l-transparent text-[#1F2937] hover:bg-[#F5F6F8] font-medium'
-              }`}
-              title={isStaffMode ? 'Owner PIN Protected' : 'Cafe Bills & Expenses'}
-            >
-              <div className="flex items-center gap-2.5">
-                <Receipt className={`w-4 h-4 ${activeTab === 'expenses' ? 'text-[#C52031]' : 'text-[#6B7280]'}`} />
-                <span>Bills & Expenses</span>
-              </div>
-              {isStaffMode && <span className="text-[10px]">🔒</span>}
-            </button>
-
-            {/* 6. P&L Dashboard Tab */}
-            <button
-              type="button"
-              onClick={() => handleTabClick('dashboard')}
-              className={`flex items-center justify-between px-3 py-2.5 rounded-r-lg text-xs sm:text-sm transition-all whitespace-nowrap cursor-pointer shrink-0 md:w-full border-l-[3px] ${
-                activeTab === 'dashboard'
-                  ? 'border-l-[#C52031] bg-[#FDF5F6] text-[#C52031] font-bold'
-                  : 'border-l-transparent text-[#1F2937] hover:bg-[#F5F6F8] font-medium'
-              }`}
-              title={isStaffMode ? 'Owner PIN Protected' : 'Financial P&L Dashboard'}
-            >
-              <div className="flex items-center gap-2.5">
-                <PieChart className={`w-4 h-4 ${activeTab === 'dashboard' ? 'text-[#C52031]' : 'text-[#6B7280]'}`} />
-                <span>P&L Dashboard</span>
-              </div>
-              {isStaffMode && <span className="text-[10px]">🔒</span>}
-            </button>
-
-            {/* 7. Menu Catalog & Recipes Tab */}
-            <button
-              type="button"
-              onClick={() => handleTabClick('menu')}
-              className={`flex items-center justify-between px-3 py-2.5 rounded-r-lg text-xs sm:text-sm transition-all whitespace-nowrap cursor-pointer shrink-0 md:w-full border-l-[3px] ${
-                activeTab === 'menu'
-                  ? 'border-l-[#C52031] bg-[#FDF5F6] text-[#C52031] font-bold'
-                  : 'border-l-transparent text-[#1F2937] hover:bg-[#F5F6F8] font-medium'
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <Coffee className={`w-4 h-4 ${activeTab === 'menu' ? 'text-[#C52031]' : 'text-[#6B7280]'}`} />
-                <span>Menu & Recipes</span>
-              </div>
-              <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
-                activeTab === 'menu' ? 'bg-[#C52031] text-white' : 'bg-[#F3F4F6] text-[#6B7280] hidden md:inline'
-              }`}>
-                {menuItems.length}
-              </span>
-            </button>
-
-            {/* 8. Cafe Profile Tab */}
-            <button
-              type="button"
-              onClick={() => handleTabClick('profile')}
-              className={`flex items-center justify-between px-3 py-2.5 rounded-r-lg text-xs sm:text-sm transition-all whitespace-nowrap cursor-pointer shrink-0 md:w-full border-l-[3px] ${
-                activeTab === 'profile'
-                  ? 'border-l-[#C52031] bg-[#FDF5F6] text-[#C52031] font-bold'
-                  : 'border-l-transparent text-[#1F2937] hover:bg-[#F5F6F8] font-medium'
-              }`}
-              title={isStaffMode ? 'Owner PIN Protected' : 'Cafe & Business Profile Settings'}
-            >
-              <div className="flex items-center gap-2.5">
-                <User className={`w-4 h-4 ${activeTab === 'profile' ? 'text-[#C52031]' : 'text-[#6B7280]'}`} />
-                <span>Cafe Profile</span>
-              </div>
-              {isStaffMode ? (
-                <span className="text-[10px]">🔒</span>
-              ) : (
-                <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
-                  activeTab === 'profile' ? 'bg-[#C52031] text-white' : 'bg-[#FDF5F6] text-[#C52031] hidden md:inline'
-                }`}>
-                  Pro
-                </span>
-              )}
-            </button>
+            {/* 8. Cafe Profile Tab (Owner only) */}
+            {isOwnerRole && (
+              <button
+                type="button"
+                onClick={() => handleTabClick('profile')}
+                className={`flex items-center justify-between px-3 py-2.5 rounded-r-lg text-xs sm:text-sm transition-all whitespace-nowrap cursor-pointer shrink-0 md:w-full border-l-[3px] ${
+                  activeTab === 'profile'
+                    ? 'border-l-[#C52031] bg-[#FDF5F6] text-[#C52031] font-bold'
+                    : 'border-l-transparent text-[#1F2937] hover:bg-[#F5F6F8] font-medium'
+                }`}
+                title={isStaffMode ? 'Owner PIN Protected' : 'Cafe & Business Profile Settings'}
+              >
+                <div className="flex items-center gap-2.5">
+                  <User className={`w-4 h-4 ${activeTab === 'profile' ? 'text-[#C52031]' : 'text-[#6B7280]'}`} />
+                  <span>Cafe Profile</span>
+                </div>
+                {isStaffMode ? (
+                  <span className="text-[10px]">🔒</span>
+                ) : (
+                  <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
+                    activeTab === 'profile' ? 'bg-[#C52031] text-white' : 'bg-[#FDF5F6] text-[#C52031] hidden md:inline'
+                  }`}>
+                    Pro
+                  </span>
+                )}
+              </button>
+            )}
 
           </nav>
 

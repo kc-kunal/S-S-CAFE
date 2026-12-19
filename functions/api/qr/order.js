@@ -6,7 +6,7 @@ import {
   isSafeCafeId,
   generateSecretHex,
   sanitizeCustomerOrderView
-} from '../../_lib/firestoreAdmin';
+} from '../../_lib/firestoreAdmin.js';
 
 const escapeTgHtml = (v) =>
   String(v ?? '')

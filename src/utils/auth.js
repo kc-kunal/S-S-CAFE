@@ -256,12 +256,31 @@ export const registerCafeOwner = async ({ email, password, cafeName, ownerName, 
       billFooterNote: isRestaurant ? 'Thank you for dining with us! Please visit again with family.' : 'Thank you! Please visit again.'
     };
 
-    // 2. Save Cafe Profile in Firestore
+    // 2. Save Cafe Profile + Owner Membership in Firestore
     const db = getFirebaseDb();
     if (db) {
       try {
+        const nowIso = new Date().toISOString();
         const cafeDocRef = doc(db, 'cafes', cafeId);
         await setDoc(cafeDocRef, cafeProfile);
+
+        await Promise.all([
+          setDoc(doc(db, 'cafes', cafeId, 'members', user.uid), {
+            uid: user.uid,
+            email: user.email,
+            displayName: resolvedOwner,
+            role: 'owner',
+            status: 'active',
+            createdAt: nowIso
+          }),
+          setDoc(doc(db, 'users', user.uid), {
+            uid: user.uid,
+            email: user.email,
+            activeCafeId: cafeId,
+            cafeIds: [cafeId],
+            updatedAt: nowIso
+          }, { merge: true })
+        ]);
 
         if (seedStarterData) {
           // Seed Starter Menu & Inventory for the new cafe in Firestore
@@ -271,12 +290,12 @@ export const registerCafeOwner = async ({ email, password, cafeName, ownerName, 
 
           starterMenu.forEach(item => {
             const itemRef = doc(db, 'cafes', cafeId, 'menu', item.id);
-            batch.set(itemRef, { ...item, _lastSynced: new Date().toISOString() });
+            batch.set(itemRef, { ...item, _lastSynced: nowIso });
           });
 
           starterInv.forEach(inv => {
             const invRef = doc(db, 'cafes', cafeId, 'inventory', inv.id);
-            batch.set(invRef, { ...inv, _lastSynced: new Date().toISOString() });
+            batch.set(invRef, { ...inv, _lastSynced: nowIso });
           });
 
           await batch.commit();
@@ -327,7 +346,77 @@ export const registerCafeOwner = async ({ email, password, cafeName, ownerName, 
 };
 
 /**
- * Sign In existing Cafe Owner
+ * Resolve Cafe Profile + Verified Role (`owner` | `manager` | `cashier` | `kitchen`) for an authenticated Firebase user
+ */
+const resolveUserCafeContext = async (db, user) => {
+  let cafeProfile = null;
+  let allUserCafes = [];
+
+  if (db) {
+    try {
+      const cafeDocRef = doc(db, 'cafes', user.uid);
+      const snap = await getDoc(cafeDocRef);
+      if (snap.exists()) {
+        cafeProfile = { ...snap.data(), cafeId: snap.id, role: 'owner' };
+      }
+
+      const q = query(collection(db, 'cafes'), where('ownerUid', '==', user.uid));
+      const qSnap = await getDocs(q);
+      allUserCafes = qSnap.docs.map(d => ({ ...d.data(), cafeId: d.id, role: 'owner' }));
+
+      if (!cafeProfile && allUserCafes.length > 0) {
+        cafeProfile = allUserCafes[0];
+      }
+
+      // If user is not directly an owner, look up staff membership via users/{uid}
+      if (!cafeProfile) {
+        const userRefSnap = await getDoc(doc(db, 'users', user.uid));
+        if (userRefSnap.exists()) {
+          const userMeta = userRefSnap.data() || {};
+          const candidateCafeIds = Array.from(
+            new Set([userMeta.activeCafeId, ...(Array.isArray(userMeta.cafeIds) ? userMeta.cafeIds : [])].filter(Boolean))
+          );
+
+          for (const targetId of candidateCafeIds) {
+            try {
+              const memberSnap = await getDoc(doc(db, 'cafes', targetId, 'members', user.uid));
+              if (!memberSnap.exists()) continue;
+              const memberData = memberSnap.data() || {};
+              if (memberData.status === 'disabled') {
+                const disabledErr = new Error('Aapka staff account owner dwara disable kar diya gaya hai.');
+                disabledErr.code = 'auth/staff-disabled';
+                throw disabledErr;
+              }
+              const targetCafeSnap = await getDoc(doc(db, 'cafes', targetId));
+              if (targetCafeSnap.exists()) {
+                allUserCafes.push({
+                  ...targetCafeSnap.data(),
+                  cafeId: targetCafeSnap.id,
+                  role: memberData.role || 'cashier',
+                  memberName: memberData.displayName || user.displayName || ''
+                });
+              }
+            } catch (memberErr) {
+              if (memberErr?.code === 'auth/staff-disabled') throw memberErr;
+            }
+          }
+
+          if (allUserCafes.length > 0) {
+            cafeProfile = allUserCafes.find(c => c.cafeId === userMeta.activeCafeId) || allUserCafes[0];
+          }
+        }
+      }
+    } catch (e) {
+      if (e?.code === 'auth/staff-disabled') throw e;
+      console.warn('Could not fetch cafe profile from cloud:', e);
+    }
+  }
+
+  return { cafeProfile, allUserCafes };
+};
+
+/**
+ * Sign In existing Cafe Owner or Staff Member
  */
 export const loginCafeOwner = async (email, password) => {
   const auth = getFirebaseAuth();
@@ -341,32 +430,9 @@ export const loginCafeOwner = async (email, password) => {
   try {
     const userCredential = await signInWithEmailAndPassword(auth, email.trim(), password);
     const user = userCredential.user;
-
-    // Fetch Cafe Profile from Firestore
-    let cafeProfile = null;
-    let allUserCafes = [];
     const db = getFirebaseDb();
 
-    if (db) {
-      try {
-        const cafeDocRef = doc(db, 'cafes', user.uid);
-        const snap = await getDoc(cafeDocRef);
-
-        if (snap.exists()) {
-          cafeProfile = snap.data();
-        }
-
-        const q = query(collection(db, 'cafes'), where('ownerUid', '==', user.uid));
-        const qSnap = await getDocs(q);
-        allUserCafes = qSnap.docs.map(d => ({ ...d.data(), cafeId: d.id }));
-
-        if (!cafeProfile && allUserCafes.length > 0) {
-          cafeProfile = allUserCafes[0];
-        }
-      } catch (e) {
-        console.warn('Could not fetch cafe profile from cloud, falling back to local:', e);
-      }
-    }
+    let { cafeProfile, allUserCafes } = await resolveUserCafeContext(db, user);
 
     if (!cafeProfile) {
       const cached = getLocalActiveCafe();
@@ -481,6 +547,14 @@ export const createAdditionalCafeOutlet = async (ownerUidOrDetails, maybeDetails
 
   const docRef = doc(db, 'cafes', outletId);
   await setDoc(docRef, outletProfile);
+  await setDoc(doc(db, 'cafes', outletId, 'members', resolvedOwnerUid), {
+    uid: resolvedOwnerUid,
+    email: auth.currentUser.email || '',
+    displayName: auth.currentUser.displayName || 'Owner',
+    role: 'owner',
+    status: 'active',
+    createdAt: new Date().toISOString()
+  }).catch(() => {});
 
   // Seed default starter menu & inventory
   try {
@@ -550,40 +624,38 @@ export const subscribeToAuthChanges = (callback) => {
       return;
     }
 
+    const db = getFirebaseDb();
     let cafeProfile = null;
     let allCafes = [];
-    const db = getFirebaseDb();
 
-    if (db) {
-      try {
-        const snap = await getDoc(doc(db, 'cafes', user.uid));
-        if (snap.exists()) {
-          cafeProfile = snap.data();
-        }
-
-        const q = query(collection(db, 'cafes'), where('ownerUid', '==', user.uid));
-        const qSnap = await getDocs(q);
-        allCafes = qSnap.docs.map(d => ({ ...d.data(), cafeId: d.id }));
-
-        if (!cafeProfile && allCafes.length > 0) {
-          cafeProfile = allCafes[0];
-        }
-      } catch (e) {
-        console.warn('Error fetching cafe data in auth listener:', e);
+    try {
+      const resolved = await resolveUserCafeContext(db, user);
+      cafeProfile = resolved.cafeProfile;
+      allCafes = resolved.allUserCafes;
+    } catch (err) {
+      if (err?.code === 'auth/staff-disabled') {
+        await signOut(auth).catch(() => {});
+        setLocalActiveCafe(null);
+        setLocalUserSession(null);
+        callback({ user: null, cafe: null, cafes: [], isAuthReady: true });
+        return;
       }
     }
 
     if (!cafeProfile) {
-      cafeProfile = getLocalActiveCafe() || {
-        cafeId: user.uid,
-        ownerUid: user.uid,
-        cafeName: user.displayName || 'S&S Cafe',
-        ownerName: user.displayName || 'Cafe Owner',
-        ownerEmail: user.email,
-        role: 'owner',
-        createdAt: new Date().toISOString(),
-        isPrimary: true
-      };
+      const cached = getLocalActiveCafe();
+      cafeProfile = (cached && (cached.ownerUid === user.uid || cached.cafeId === user.uid))
+        ? cached
+        : {
+            cafeId: user.uid,
+            ownerUid: user.uid,
+            cafeName: user.displayName || 'S&S Cafe',
+            ownerName: user.displayName || 'Cafe Owner',
+            ownerEmail: user.email,
+            role: 'owner',
+            createdAt: new Date().toISOString(),
+            isPrimary: true
+          };
     }
 
     if (allCafes.length === 0) {

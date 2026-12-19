@@ -1,0 +1,157 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isCafeOwner(cafeId) {
+      return isSignedIn() && (
+        request.auth.uid == cafeId ||
+        (exists(/databases/$(database)/documents/cafes/$(cafeId)) &&
+         get(/databases/$(database)/documents/cafes/$(cafeId)).data.ownerUid == request.auth.uid) ||
+        (exists(/databases/$(database)/documents/cafes/$(cafeId)/members/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/cafes/$(cafeId)/members/$(request.auth.uid)).data.status == 'active' &&
+         get(/databases/$(database)/documents/cafes/$(cafeId)/members/$(request.auth.uid)).data.role == 'owner')
+      );
+    }
+
+    function memberRole(cafeId) {
+      return exists(/databases/$(database)/documents/cafes/$(cafeId)/members/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/cafes/$(cafeId)/members/$(request.auth.uid)).data.status == 'active'
+        ? get(/databases/$(database)/documents/cafes/$(cafeId)/members/$(request.auth.uid)).data.role
+        : '';
+    }
+
+    function isCafeMember(cafeId) {
+      return isCafeOwner(cafeId) || memberRole(cafeId) in ['owner', 'manager', 'cashier', 'kitchen'];
+    }
+
+    function isOwnerOrManager(cafeId) {
+      return isCafeOwner(cafeId) || memberRole(cafeId) in ['owner', 'manager'];
+    }
+
+    // Per-user cafe lookup (only readable by that user; owners can write own UID cafe ref)
+    match /users/{uid} {
+      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow create, update: if isSignedIn() && request.auth.uid == uid
+        && !('role' in request.resource.data)
+        && request.resource.data.activeCafeId == request.auth.uid;
+      allow delete: if false;
+    }
+
+    // Cafe tenant profile (strictly members only; static resource check allows where('ownerUid', '==', uid) queries)
+    match /cafes/{cafeId} {
+      allow read: if isSignedIn() && (
+        cafeId == request.auth.uid ||
+        resource.data.ownerUid == request.auth.uid ||
+        isCafeMember(cafeId)
+      );
+      allow create: if isSignedIn() && (
+        cafeId == request.auth.uid ||
+        request.resource.data.ownerUid == request.auth.uid
+      );
+      allow update: if isCafeOwner(cafeId);
+      allow delete: if false;
+
+      // Membership records (staff accounts provisioned via /api/staff/manage or owner)
+      match /members/{memberUid} {
+        allow read: if isCafeMember(cafeId) || (isSignedIn() && request.auth.uid == memberUid);
+        allow create, update: if isCafeOwner(cafeId) || (
+          isSignedIn()
+          && request.auth.uid == memberUid
+          && cafeId == request.auth.uid
+          && request.resource.data.role == 'owner'
+          && request.resource.data.status == 'active'
+        );
+        allow delete: if isCafeOwner(cafeId) && memberUid != request.auth.uid;
+      }
+
+      // Public sanitized QR menu (customer-safe fields only; zero costPrice/recipes)
+      match /public_menu/{itemId} {
+        allow read: if true;
+        allow write: if isOwnerOrManager(cafeId);
+      }
+
+      // Full menu (contains costPrice & recipes — restricted to cafe members)
+      match /menu/{itemId} {
+        allow read: if isCafeMember(cafeId);
+        allow write: if isOwnerOrManager(cafeId);
+      }
+
+      // Dining table orders (unauthenticated QR customers must go through /api/qr/*)
+      match /dining_orders/{orderId} {
+        allow read: if isCafeMember(cafeId);
+        allow create, update: if isCafeMember(cafeId);
+        allow delete: if isOwnerOrManager(cafeId);
+      }
+
+      // Sales & billing (cashier/manager/owner can read/create/update; ONLY owner can delete)
+      match /sales/{saleId} {
+        allow read: if isCafeMember(cafeId);
+        allow create, update: if isOwnerOrManager(cafeId) || memberRole(cafeId) == 'cashier';
+        allow delete: if isCafeOwner(cafeId);
+      }
+
+      // Inventory stock (cashier needs read + FIFO deduction during billing)
+      match /inventory/{invId} {
+        allow read: if isCafeMember(cafeId);
+        allow create, update: if isOwnerOrManager(cafeId) || memberRole(cafeId) == 'cashier';
+        allow delete: if isOwnerOrManager(cafeId);
+      }
+
+      // Owner / Manager sensitive financial & accounting collections
+      match /procurement/{docId} {
+        allow read, write: if isOwnerOrManager(cafeId);
+      }
+      match /expenses/{docId} {
+        allow read, write: if isOwnerOrManager(cafeId);
+      }
+      match /wastage/{docId} {
+        allow read, write: if isOwnerOrManager(cafeId);
+      }
+      match /khata/{docId} {
+        allow read, create, update: if isOwnerOrManager(cafeId) || memberRole(cafeId) == 'cashier';
+        allow delete: if isCafeOwner(cafeId);
+      }
+      match /day_closings/{docId} {
+        allow read, write: if isOwnerOrManager(cafeId);
+      }
+      match /settlements/{docId} {
+        allow read, write: if isOwnerOrManager(cafeId);
+      }
+      match /deleted_sales/{docId} {
+        allow read, create: if isOwnerOrManager(cafeId);
+        allow update, delete: if isCafeOwner(cafeId);
+      }
+      match /settings/{docId} {
+        allow read: if isCafeMember(cafeId);
+        allow write: if isCafeOwner(cafeId);
+      }
+      match /audit_logs/{docId} {
+        allow read: if isOwnerOrManager(cafeId);
+        allow create: if isCafeMember(cafeId);
+        allow update, delete: if false;
+      }
+    }
+
+    // Legacy root collections & admin audit logs: LOCKED for client SDKs (backend Admin SDK only)
+    match /admin_audit_users/{docId} { allow read, write: if false; }
+    match /admin_login_logs/{docId} { allow read, write: if false; }
+    match /_cafe_diagnostics/{docId} { allow read, write: if false; }
+    match /cafe_menu/{docId} { allow read, write: if false; }
+    match /cafe_inventory/{docId} { allow read, write: if false; }
+    match /cafe_sales/{docId} { allow read, write: if false; }
+    match /cafe_procurement/{docId} { allow read, write: if false; }
+    match /cafe_expenses/{docId} { allow read, write: if false; }
+    match /cafe_wastage/{docId} { allow read, write: if false; }
+    match /cafe_dining_orders/{docId} { allow read, write: if false; }
+    match /cafe_management/{docId} { allow read, write: if false; }
+
+    // Default deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

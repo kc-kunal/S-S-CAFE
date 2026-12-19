@@ -27,9 +27,14 @@ import {
   FileCheck2,
   Layers,
   Save,
-  RotateCcw
+  RotateCcw,
+  Users,
+  UserPlus,
+  UserCheck,
+  UserX
 } from 'lucide-react';
 import { updateCafeDetails, createAdditionalCafeOutlet } from '../utils/auth';
+import { getFirebaseAuth } from '../utils/firebase';
 import { isCleanSlateActive } from '../utils/storage';
 
 export default function CafeProfilePage({
@@ -90,6 +95,111 @@ export default function CafeProfilePage({
   const [newOutletName, setNewOutletName] = useState('');
   const [newOutletCity, setNewOutletCity] = useState('');
   const [newOutletPhone, setNewOutletPhone] = useState('');
+
+  // Team & Staff Login Accounts (Role-Based Security)
+  const isOwnerRole = !currentCafe?.role || currentCafe.role === 'owner';
+  const [staffList, setStaffList] = useState([]);
+  const [staffLoading, setStaffLoading] = useState(false);
+  const [staffForm, setStaffForm] = useState({ displayName: '', email: '', password: '', role: 'cashier' });
+  const [staffFeedback, setStaffFeedback] = useState(null);
+
+  const loadStaffAccounts = async () => {
+    if (!isOwnerRole || !cafeId || cafeId === 'default') return;
+    const auth = getFirebaseAuth();
+    const user = auth?.currentUser;
+    if (!user) return;
+    setStaffLoading(true);
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch(`/api/staff/manage?cafeId=${encodeURIComponent(cafeId)}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.success && Array.isArray(data.members)) {
+          setStaffList(data.members);
+        }
+      }
+    } catch {
+      // Non-blocking
+    } finally {
+      setStaffLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadStaffAccounts();
+  }, [cafeId, isOwnerRole]);
+
+  const handleCreateStaff = async (e) => {
+    e.preventDefault();
+    setStaffFeedback(null);
+    const auth = getFirebaseAuth();
+    const user = auth?.currentUser;
+    if (!user) return;
+
+    setStaffLoading(true);
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch('/api/staff/manage', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ cafeId, ...staffForm })
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || 'Could not create staff login.');
+      }
+      setStaffForm({ displayName: '', email: '', password: '', role: 'cashier' });
+      setStaffFeedback({ type: 'success', text: `✅ Staff account "${data.member.displayName}" (${data.member.role}) created!` });
+      await loadStaffAccounts();
+    } catch (err) {
+      setStaffFeedback({ type: 'error', text: err?.message || 'Staff creation failed.' });
+    } finally {
+      setStaffLoading(false);
+    }
+  };
+
+  const handleToggleStaffStatus = async (member) => {
+    const auth = getFirebaseAuth();
+    const user = auth?.currentUser;
+    if (!user || !member?.uid) return;
+    const nextStatus = member.status === 'disabled' ? 'active' : 'disabled';
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch('/api/staff/manage', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ cafeId, uid: member.uid, status: nextStatus })
+      });
+      if (res.ok) {
+        setStaffList(prev => prev.map(m => m.uid === member.uid ? { ...m, status: nextStatus } : m));
+      }
+    } catch {}
+  };
+
+  const handleDeleteStaff = async (member) => {
+    if (!member?.uid || !window.confirm(`Remove staff "${member.displayName}" (${member.email})?`)) return;
+    const auth = getFirebaseAuth();
+    const user = auth?.currentUser;
+    if (!user) return;
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch(`/api/staff/manage?cafeId=${encodeURIComponent(cafeId)}&uid=${encodeURIComponent(member.uid)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        setStaffList(prev => prev.filter(m => m.uid !== member.uid));
+      }
+    } catch {}
+  };
 
   // Clean Slate Confirmation
   const isCleanSlate = Boolean(currentCafe?.isCleanSlate || isCleanSlateActive(currentCafe?.cafeId));
@@ -921,6 +1031,124 @@ export default function CafeProfilePage({
                     Demo data successfully clear ho chuka hai. Aapka cafe apne original menu aur inventory records par live chal raha hai.
                   </p>
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* Team & Staff Login Accounts (Owner-Only Role-Based Security) */}
+          {isOwnerRole && cafeId !== 'default' && (
+            <div className="bg-white rounded-3xl border border-slate-200 p-5 shadow-xs space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 flex items-center justify-center shrink-0">
+                    <Users className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">Team &amp; Staff Logins (Role-Protected)</h3>
+                    <p className="text-[11px] text-slate-500">
+                      Cashier ko sirf POS &amp; Orders dikhega — P&amp;L, Expenses aur Cost database server se blocked rahega.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {staffFeedback && (
+                <div className={`p-3 rounded-xl text-xs font-bold border ${
+                  staffFeedback.type === 'success'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'bg-rose-50 border-rose-200 text-rose-800'
+                }`}>
+                  {staffFeedback.text}
+                </div>
+              )}
+
+              <form onSubmit={handleCreateStaff} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                <input
+                  type="text"
+                  required
+                  value={staffForm.displayName}
+                  onChange={(e) => setStaffForm(prev => ({ ...prev, displayName: e.target.value }))}
+                  placeholder="Staff Name"
+                  className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900"
+                />
+                <input
+                  type="email"
+                  required
+                  value={staffForm.email}
+                  onChange={(e) => setStaffForm(prev => ({ ...prev, email: e.target.value }))}
+                  placeholder="staff@cafe.com"
+                  className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900"
+                />
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={staffForm.password}
+                  onChange={(e) => setStaffForm(prev => ({ ...prev, password: e.target.value }))}
+                  placeholder="Password (min 6)"
+                  className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900"
+                />
+                <select
+                  value={staffForm.role}
+                  onChange={(e) => setStaffForm(prev => ({ ...prev, role: e.target.value }))}
+                  className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800"
+                >
+                  <option value="cashier">Cashier (POS + Tables)</option>
+                  <option value="manager">Manager (Ops + Expenses)</option>
+                  <option value="kitchen">Kitchen (KOT / Tables)</option>
+                </select>
+                <button
+                  type="submit"
+                  disabled={staffLoading}
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>{staffLoading ? 'Saving...' : 'Add Staff'}</span>
+                </button>
+              </form>
+
+              <div className="divide-y divide-slate-100 border border-slate-200 rounded-2xl overflow-hidden">
+                {staffList.filter(m => m.role !== 'owner').length === 0 ? (
+                  <div className="p-4 text-center text-xs text-slate-400">
+                    Abhi koi staff account nahi hai. Cashier/Kitchen login upar se add karein.
+                  </div>
+                ) : (
+                  staffList
+                    .filter(m => m.role !== 'owner')
+                    .map(member => (
+                      <div key={member.uid} className="px-4 py-2.5 flex items-center justify-between gap-2 bg-white text-xs">
+                        <div className="min-w-0">
+                          <div className="font-bold text-slate-900 truncate">{member.displayName || 'Staff'}</div>
+                          <div className="text-[11px] text-slate-500 font-mono truncate">{member.email}</div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-sky-100 text-sky-800">
+                            {member.role}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleStaffStatus(member)}
+                            className={`p-1.5 rounded-lg border cursor-pointer ${
+                              member.status === 'disabled'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-amber-50 text-amber-700 border-amber-200'
+                            }`}
+                            title={member.status === 'disabled' ? 'Enable Staff' : 'Disable Staff'}
+                          >
+                            {member.status === 'disabled' ? <UserCheck className="w-3.5 h-3.5" /> : <UserX className="w-3.5 h-3.5" />}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteStaff(member)}
+                            className="p-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 cursor-pointer"
+                            title="Remove Staff"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                )}
               </div>
             </div>
           )}

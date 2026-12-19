@@ -1,15 +1,4 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { initializeApp, getApps } from 'firebase/app';
-import { getAuth, signInWithEmailAndPassword } from 'firebase/auth';
-import {
-  getFirestore,
-  collection,
-  getDocs,
-  doc,
-  setDoc,
-  deleteDoc,
-  writeBatch
-} from 'firebase/firestore';
 import {
   X,
   Plus,
@@ -17,7 +6,6 @@ import {
   UtensilsCrossed,
   Boxes,
   Search,
-  Lock,
   Unlock,
   CheckCircle2,
   AlertTriangle,
@@ -27,7 +15,7 @@ import {
   Edit3,
   Check
 } from 'lucide-react';
-import { getActiveFirebaseConfig, getFirebaseDb } from '../utils/firebase';
+import { getFirebaseAuth } from '../utils/firebase';
 import {
   getStoredMenu,
   saveStoredMenu,
@@ -60,14 +48,14 @@ const INV_CATEGORIES = ['Groceries', 'Dairy', 'Bakery', 'Packaging', 'Spices & S
 const INV_UNITS = ['Kg', 'Gram', 'Liters', 'ml', 'Piece', 'Packet', 'Box', 'Bottle'];
 const MENU_UNITS = ['Piece', 'Plate', 'Glass', 'Cup', 'Portion', 'Bowl', 'Pack'];
 
-const getWorkerInstances = () => {
-  const config = getActiveFirebaseConfig();
-  if (!config || !config.apiKey || !config.projectId) return null;
-  const appName = 'admin-catalog-worker';
-  const workerApp = getApps().find(a => a.name === appName) || initializeApp(config, appName);
+const getAdminHeaders = async () => {
+  const auth = getFirebaseAuth();
+  const user = auth?.currentUser;
+  if (!user) throw new Error('Super Admin authentication required.');
+  const token = await user.getIdToken();
   return {
-    auth: getAuth(workerApp),
-    db: getFirestore(workerApp)
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${token}`
   };
 };
 
@@ -79,12 +67,7 @@ export default function AdminCatalogModal({ isOpen, onClose, targetUser }) {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState(null); // { type: 'success' | 'error' | 'info', text }
-
-  // Cloud write permission / unlock state
-  const [needsCloudUnlock, setNeedsCloudUnlock] = useState(false);
   const [cloudUnlocked, setCloudUnlocked] = useState(false);
-  const [unlockPassword, setUnlockPassword] = useState('');
-  const [workerDb, setWorkerDb] = useState(null);
 
   // Add Menu Item form
   const [newMenu, setNewMenu] = useState({
@@ -120,9 +103,7 @@ export default function AdminCatalogModal({ isOpen, onClose, targetUser }) {
 
   const targetCafeId = targetUser?.uid || targetUser?.id || '';
 
-  const getActiveDb = () => workerDb || getFirebaseDb();
-
-  const fetchUserCatalog = async (overrideDb = null) => {
+  const fetchUserCatalog = async () => {
     if (!targetCafeId) return;
     setLoading(true);
     setStatusMsg(null);
@@ -132,37 +113,23 @@ export default function AdminCatalogModal({ isOpen, onClose, targetUser }) {
     setMenuItems(localMenu);
     setInventoryItems(localInv);
 
-    const db = overrideDb || getActiveDb();
-    if (!db) {
-      setLoading(false);
-      return;
-    }
-
     try {
-      const menuSnap = await getDocs(collection(db, 'cafes', targetCafeId, 'menu'));
-      const cloudMenu = menuSnap.docs.map(d => ({ ...d.data(), id: d.id }));
-      if (cloudMenu.length > 0 || menuSnap.docs.length === 0) {
-        setMenuItems(cloudMenu.length > 0 ? cloudMenu : localMenu);
-        if (cloudMenu.length > 0) saveStoredMenu(cloudMenu, targetCafeId);
+      const headers = await getAdminHeaders();
+      const res = await fetch(`/api/admin/catalog?cafeId=${encodeURIComponent(targetCafeId)}`, { headers });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || 'Could not load cloud catalog.');
       }
-    } catch (err) {
-      if (err?.code === 'permission-denied') {
-        setNeedsCloudUnlock(true);
-      }
-    }
-
-    try {
-      const invSnap = await getDocs(collection(db, 'cafes', targetCafeId, 'inventory'));
-      const cloudInv = invSnap.docs.map(d => ({ ...d.data(), id: d.id }));
+      const cloudMenu = Array.isArray(data.menu) ? data.menu : [];
+      const cloudInv = Array.isArray(data.inventory) ? data.inventory : [];
+      setMenuItems(cloudMenu.length > 0 ? cloudMenu : localMenu);
       setInventoryItems(cloudInv);
+      if (cloudMenu.length > 0) saveStoredMenu(cloudMenu, targetCafeId);
       saveStoredInventory(cloudInv, targetCafeId);
-      setNeedsCloudUnlock(false);
       setCloudUnlocked(true);
     } catch (err) {
-      if (err?.code === 'permission-denied') {
-        setNeedsCloudUnlock(true);
-        setCloudUnlocked(false);
-      }
+      setCloudUnlocked(false);
+      setStatusMsg({ type: 'error', text: err?.message || 'Cloud catalog load failed.' });
     } finally {
       setLoading(false);
     }
@@ -174,62 +141,31 @@ export default function AdminCatalogModal({ isOpen, onClose, targetUser }) {
     setEditingMenuId(null);
     setEditingInvId(null);
     setShowBulkPaste(false);
-    setWorkerDb(null);
     setCloudUnlocked(false);
-    setUnlockPassword('');
-
     fetchUserCatalog();
   }, [isOpen, targetCafeId]);
-
-  const handleUnlockCloud = async (e) => {
-    e.preventDefault();
-    if (!targetUser?.email || !unlockPassword) return;
-    setLoading(true);
-    setStatusMsg(null);
-    try {
-      const worker = getWorkerInstances();
-      if (!worker) throw new Error('Firebase configure nahi hai.');
-      await signInWithEmailAndPassword(worker.auth, targetUser.email.trim(), unlockPassword);
-      setWorkerDb(worker.db);
-      setCloudUnlocked(true);
-      setNeedsCloudUnlock(false);
-      setStatusMsg({ type: 'success', text: `✅ ${targetUser.email} cloud session connect ho gaya!` });
-      await fetchUserCatalog(worker.db);
-    } catch (err) {
-      setStatusMsg({ type: 'error', text: `Cloud unlock failed: ${err?.message || 'Wrong password'}` });
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const persistMenuItems = async (itemsToUpsert, nextFullMenu) => {
     setMenuItems(nextFullMenu);
     saveStoredMenu(nextFullMenu, targetCafeId);
     setCleanSlateMarker(targetCafeId, true);
 
-    const db = getActiveDb();
-    if (!db || !targetCafeId || itemsToUpsert.length === 0) return true;
+    if (!targetCafeId || itemsToUpsert.length === 0) return true;
 
     try {
-      const batch = writeBatch(db);
-      const now = new Date().toISOString();
-      itemsToUpsert.forEach(item => {
-        const ref = doc(db, 'cafes', targetCafeId, 'menu', item.id);
-        batch.set(ref, { ...item, _syncPending: false, _lastSynced: now });
+      const headers = await getAdminHeaders();
+      const res = await fetch('/api/admin/catalog', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ cafeId: targetCafeId, type: 'menu', items: itemsToUpsert })
       });
-      batch.set(doc(db, 'cafes', targetCafeId), { isCleanSlate: true }, { merge: true });
-      await batch.commit();
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || 'Cloud sync failed');
+      }
       return true;
     } catch (err) {
-      if (err?.code === 'permission-denied') {
-        setNeedsCloudUnlock(true);
-        setStatusMsg({
-          type: 'error',
-          text: 'Local me save hua, par Cloud par save karne ke liye upar owner password se Cloud Unlock karein.'
-        });
-      } else {
-        setStatusMsg({ type: 'error', text: `Cloud sync error: ${err.message}` });
-      }
+      setStatusMsg({ type: 'error', text: `Cloud sync error: ${err.message}` });
       return false;
     }
   };
@@ -327,13 +263,17 @@ export default function AdminCatalogModal({ isOpen, onClose, targetUser }) {
     const nextMenu = menuItems.filter(m => m.id !== item.id);
     setMenuItems(nextMenu);
     saveStoredMenu(nextMenu, targetCafeId);
-    const db = getActiveDb();
-    if (db && targetCafeId) {
+    if (targetCafeId) {
       try {
-        await deleteDoc(doc(db, 'cafes', targetCafeId, 'menu', item.id));
+        const headers = await getAdminHeaders();
+        const res = await fetch(
+          `/api/admin/catalog?cafeId=${encodeURIComponent(targetCafeId)}&type=menu&itemId=${encodeURIComponent(item.id)}`,
+          { method: 'DELETE', headers }
+        );
+        if (!res.ok) throw new Error('Delete failed');
         setStatusMsg({ type: 'success', text: `Deleted "${item.name}".` });
       } catch (err) {
-        if (err?.code === 'permission-denied') setNeedsCloudUnlock(true);
+        setStatusMsg({ type: 'error', text: `Delete error: ${err.message}` });
       }
     }
   };
@@ -341,23 +281,19 @@ export default function AdminCatalogModal({ isOpen, onClose, targetUser }) {
   const persistInventoryItem = async (item, nextFullInv) => {
     setInventoryItems(nextFullInv);
     saveStoredInventory(nextFullInv, targetCafeId);
-    const db = getActiveDb();
-    if (!db || !targetCafeId) return true;
+    if (!targetCafeId) return true;
     try {
-      await setDoc(doc(db, 'cafes', targetCafeId, 'inventory', item.id), {
-        ...item,
-        _syncPending: false,
-        _lastSynced: new Date().toISOString()
+      const headers = await getAdminHeaders();
+      const res = await fetch('/api/admin/catalog', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ cafeId: targetCafeId, type: 'inventory', items: [item] })
       });
+      const data = await res.json();
+      if (!res.ok || !data?.success) throw new Error(data?.error || 'Inventory sync failed');
       return true;
     } catch (err) {
-      if (err?.code === 'permission-denied') {
-        setNeedsCloudUnlock(true);
-        setStatusMsg({
-          type: 'error',
-          text: 'Inventory Cloud par save karne ke liye upar owner password se Cloud Unlock karein.'
-        });
-      }
+      setStatusMsg({ type: 'error', text: `Inventory sync error: ${err.message}` });
       return false;
     }
   };
@@ -411,13 +347,17 @@ export default function AdminCatalogModal({ isOpen, onClose, targetUser }) {
     const nextInv = inventoryItems.filter(i => i.id !== item.id);
     setInventoryItems(nextInv);
     saveStoredInventory(nextInv, targetCafeId);
-    const db = getActiveDb();
-    if (db && targetCafeId) {
+    if (targetCafeId) {
       try {
-        await deleteDoc(doc(db, 'cafes', targetCafeId, 'inventory', item.id));
+        const headers = await getAdminHeaders();
+        const res = await fetch(
+          `/api/admin/catalog?cafeId=${encodeURIComponent(targetCafeId)}&type=inventory&itemId=${encodeURIComponent(item.id)}`,
+          { method: 'DELETE', headers }
+        );
+        if (!res.ok) throw new Error('Delete failed');
         setStatusMsg({ type: 'success', text: `Deleted "${item.materialName}" from inventory.` });
       } catch (err) {
-        if (err?.code === 'permission-denied') setNeedsCloudUnlock(true);
+        setStatusMsg({ type: 'error', text: `Delete error: ${err.message}` });
       }
     }
   };
@@ -455,11 +395,11 @@ export default function AdminCatalogModal({ isOpen, onClose, targetUser }) {
               </h3>
               {cloudUnlocked ? (
                 <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
-                  <Unlock className="w-3 h-3" /> Cloud Connected
+                  <Unlock className="w-3 h-3" /> Server Admin Sync
                 </span>
               ) : (
                 <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                  {needsCloudUnlock ? 'Cloud Locked' : 'Local / Read'}
+                  Local / Offline
                 </span>
               )}
             </div>
@@ -485,33 +425,6 @@ export default function AdminCatalogModal({ isOpen, onClose, targetUser }) {
             </button>
           </div>
         </div>
-
-        {/* Cloud Auth Unlock Banner (if Firestore requires owner auth) */}
-        {needsCloudUnlock && (
-          <form onSubmit={handleUnlockCloud} className="px-4 sm:px-5 py-2.5 bg-amber-950/50 border-b border-amber-500/30 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2 text-amber-200">
-              <Lock className="w-4 h-4 text-amber-400 shrink-0" />
-              <span>Firebase cloud me direct write karne ke liye owner ({targetUser.email}) ka password dalein:</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="password"
-                value={unlockPassword}
-                onChange={(e) => setUnlockPassword(e.target.value)}
-                placeholder="Owner password"
-                required
-                className="px-3 py-1.5 bg-stone-950 border border-amber-500/40 rounded-lg text-xs text-white"
-              />
-              <button
-                type="submit"
-                disabled={loading}
-                className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-stone-950 font-black rounded-lg cursor-pointer"
-              >
-                {loading ? 'Connecting...' : 'Unlock Cloud'}
-              </button>
-            </div>
-          </form>
-        )}
 
         {/* Status Message */}
         {statusMsg && (

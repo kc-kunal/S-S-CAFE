@@ -6,7 +6,7 @@ import {
   isSafeCafeId,
   sanitizePublicMenuItem,
   sanitizePublicCafeProfile
-} from '../../_lib/firestoreAdmin';
+} from '../../_lib/firestoreAdmin.js';
 
 export async function onRequestGet(context) {
   try {
